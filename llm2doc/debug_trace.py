@@ -9,7 +9,7 @@ from threading import Lock
 from typing import Any
 
 
-LOG_GROUPS = ("llm", "search", "retrieval", "output")
+LOG_GROUPS = ("llm", "search", "retrieval", "output", "passage_visual")
 
 
 def _utc_now() -> str:

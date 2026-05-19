@@ -49,6 +49,9 @@ class CanonicalBlock:
     generated_role_description: Optional[str] = None
     generated_parent_role_name: Optional[str] = None
     generated_role_level: Optional[str] = None
+    passage_id: Optional[str] = None
+    content_status: Optional[str] = None
+    non_content_hints: List[Dict[str, Any]] = field(default_factory=list)
     notes: List[str] = field(default_factory=list)
 
 
@@ -135,6 +138,45 @@ class PageSource:
     reference_doc_id: str
     document_dir: str
     image_path: Optional[str] = None
+
+
+@dataclass
+class DocumentProfile:
+    language: str
+    page_count: int
+    block_count: int
+    document_family: str
+
+
+@dataclass
+class SemanticPassage:
+    passage_id: str
+    page_span: List[int]
+    block_ids: List[str]
+    title: str
+    summary: str
+    main_function: str
+    retrieval_text: str
+    representative_block_id: str
+    passage_role: Optional[str] = None
+
+
+@dataclass
+class ExcludedBlock:
+    block_id: str
+    reason: str
+
+
+@dataclass
+class PassageTraceEntry:
+    page: int
+    mode: str
+    input_payload: Dict[str, Any]
+    raw_response: Optional[str]
+    parsed_result: Optional[Dict[str, Any]]
+    repaired_result: Dict[str, Any]
+    fallback_reason: Optional[str] = None
+    latency_ms: int = 0
 
 
 @dataclass

@@ -62,14 +62,14 @@ class ToolFetchSourceDocument:
         입력 검증을 이 함수에서 모두 처리하므로, 잘못된 문서 ID나 페이지 번호가
         들어오더라도 예외를 터뜨리기보다 읽기 쉬운 오류 문자열을 돌려준다.
         """
-        param_parsed = json.loads(param)
-        doc_idx = int(param_parsed["document_id"]) - 1
         try:
+            param_parsed = json.loads(param)
+            doc_idx = int(param_parsed["document_id"]) - 1
             page_id = int(param_parsed["page_id"])
-        except (TypeError, ValueError):
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
             return {
                 "type": "function_call_output",
-                "output": "Error: page_id must be an integer starting from 1.",
+                "output": f"Error: invalid fetch_source_document arguments: {exc}",
                 "call_id": call_id,
             }
 

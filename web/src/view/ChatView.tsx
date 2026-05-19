@@ -1,4 +1,4 @@
-import { FileText } from "lucide-react";
+import { Download, ExternalLink, FileText } from "lucide-react";
 import { ChatBox } from "#root/component/ChatBox";
 import DocumentRender from "#root/component/DocumentRender";
 import { GenerationLogPanel } from "#root/component/GenerationLogPanel";

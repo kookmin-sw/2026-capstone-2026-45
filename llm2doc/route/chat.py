@@ -15,6 +15,7 @@ from llm2doc.debug_trace import GenerationTracer, read_chat_logs, resolve_chat_l
 from llm2doc.dependency import WithDB, WithThreadPool
 from llm2doc.entity import Chat
 from llm2doc.entity.message import MessageDepth
+from llm2doc.passage_visual_backfill import write_passage_visual_report_for_chat
 from llm2doc.repository.chat import (
     append_chat_message,
     create_chat,
@@ -146,8 +147,27 @@ async def get_chat_log_file(chat_id: int, path: str = Query(..., min_length=1)):
     except FileNotFoundError:
         raise HTTPException(404, "log file not found")
 
-    media_type = "application/json" if file_path.suffix == ".json" else "text/plain"
+    media_type_by_suffix = {
+        ".html": "text/html",
+        ".json": "application/json",
+        ".jsonl": "application/x-ndjson",
+        ".png": "image/png",
+    }
+    media_type = media_type_by_suffix.get(file_path.suffix.lower(), "text/plain")
     return FileResponse(file_path, media_type=media_type)
+
+
+@router.post("/{chat_id}/logs/passage-visual")
+async def create_chat_passage_visual_report(db: WithDB, chat_id: int):
+    engine = validate_type(db.bind, AsyncEngine)
+    try:
+        paths = await write_passage_visual_report_for_chat(engine, chat_id)
+    except ValueError as exc:
+        message = str(exc)
+        if "chat not found" in message:
+            raise HTTPException(404, message)
+        raise HTTPException(400, message)
+    return {"paths": paths}
 
 
 @router.get("")

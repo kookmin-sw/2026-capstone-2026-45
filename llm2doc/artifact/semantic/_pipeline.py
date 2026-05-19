@@ -88,7 +88,7 @@ class SemanticArtifactPipeline(ArtifactPipeline[SemanticArtifact]):
             "llm2doc_pages": engine_pages,
         }
         
-        template_dc, diagnostics, canonical_payload = build_reference_outputs(
+        template_dc, diagnostics, canonical_payload, passages, excluded_blocks = build_reference_outputs(
             job_id=str(document.doc_id),
             canonical_pages=canonical_pages,
             source_bundle=source_bundle,
@@ -96,7 +96,16 @@ class SemanticArtifactPipeline(ArtifactPipeline[SemanticArtifact]):
         )
         
         return SemanticArtifact.model_validate({
+            "schema_version": "semantic-passage-v1",
+            "document_profile": {
+                "language": diagnostics["language"],
+                "page_count": len(canonical_pages),
+                "block_count": sum(len(page.blocks) for page in canonical_pages),
+                "document_family": diagnostics["document_family"],
+            },
             "template": dataclass_to_dict(template_dc),
             "diagnostics": diagnostics,
             "canonical_pages": canonical_payload,
+            "passages": passages,
+            "excluded_blocks": excluded_blocks,
         })
