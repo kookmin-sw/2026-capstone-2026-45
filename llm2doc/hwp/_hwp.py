@@ -43,11 +43,11 @@ class HwpFile:
         finally:
             hwp.quit()
 
-    def save_as(self, path: str):
+    def save_as(self, path: str, arg: str = ""):
         """
         Save the document to the specified path.
         """
-        self._hwp.save_as(os.path.abspath(path))
+        self._hwp.save_as(os.path.abspath(path), arg=arg)
 
     def _list_all_templates(self) -> list[str]:
         # 1. Get Fields (누름틀)

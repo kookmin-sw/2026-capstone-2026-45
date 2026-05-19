@@ -34,7 +34,12 @@ async def read_file(file_id: UUID, encoding: str | None = None) -> bytes | str:
 
 
 @beartype
-async def create_file(db: AsyncSession, content: str | bytes | IOBase, mime_type: str = "application/octet-stream"):
+async def create_file(
+    db: AsyncSession,
+    content: str | bytes | IOBase,
+    mime_type: str = "application/octet-stream",
+    extension: str = "",
+):
     def write_file():
         file_id = uuid4()
         with open(get_file_path(file_id), "wb") as f:
@@ -49,7 +54,7 @@ async def create_file(db: AsyncSession, content: str | bytes | IOBase, mime_type
 
     file_id = await asyncio.to_thread(write_file)
 
-    file_entity = File(file_id=file_id, mime_type=mime_type)
+    file_entity = File(file_id=file_id, mime_type=mime_type, extension=extension)
     db.add(file_entity)
 
     return file_entity

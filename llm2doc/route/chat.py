@@ -21,7 +21,6 @@ from llm2doc.repository.chat import (
     delete_chat,
     list_chat,
     load_chat_message_all,
-    load_rendered_document,
     rename_chat,
 )
 from llm2doc.repository.document import check_document_exists, is_all_documents_completed
@@ -59,7 +58,7 @@ async def _run_create_document(ctx: WriteContext, query: str):
 
 
 class CreateChatRequest(BaseModel):
-    target_doc: int
+    template_id: int
     source_docs: list[int]
     query: str
 
@@ -67,7 +66,7 @@ class CreateChatRequest(BaseModel):
 class ChatListEntry(BaseModel):
     chat_id: int
     display_name: str
-    has_render: bool
+    is_completed: bool
 
 
 class ChatListResponse(BaseModel):
@@ -84,9 +83,11 @@ class ChatMessageEntry(BaseModel):
 
 class ChatDetailResponse(BaseModel):
     display_name: str
-    has_render: bool
+    is_completed: bool
+    hwp_file_id: UUID | None
+    pdf_file_id: UUID | None
     progress: float | None
-    target_doc: int
+    template_id: int
     source_docs: list[int]
     messages: list[ChatMessageEntry]
 
@@ -97,18 +98,18 @@ class RenameChatRequest(BaseModel):
 
 @router.post("")
 async def create_chat_route(db: WithDB, thread_pool: WithThreadPool, body: CreateChatRequest):
-    all_exists = await check_document_exists(db, [body.target_doc, *body.source_docs])
+    all_exists = await check_document_exists(db, body.source_docs)
     if not all_exists:
         raise HTTPException(404, "document not found")
 
-    all_ready = await is_all_documents_completed(db, [body.target_doc, *body.source_docs])
+    all_ready = await is_all_documents_completed(db, body.source_docs)
     if not all_ready:
         raise HTTPException(400, "document not ready")
 
     display_name = body.query.strip()[:32].strip()
 
     async with db.begin():
-        chat_id = await create_chat(db, display_name, target_doc=body.target_doc, source_docs=body.source_docs)
+        chat_id = await create_chat(db, display_name, template_id=body.template_id, source_docs=body.source_docs)
 
     tracer = GenerationTracer.for_chat(chat_id)
     tracer.update_summary(status="created", chat_id=chat_id, query=body.query)
@@ -121,7 +122,7 @@ async def create_chat_route(db: WithDB, thread_pool: WithThreadPool, body: Creat
     ctx = WriteContext(
         pipeline_ctx=pipeline_ctx,
         chat_id=chat_id,
-        target_doc_id=body.target_doc,
+        template_id=body.template_id,
         source_doc_ids=body.source_docs,
         tracer=tracer,
     )
@@ -158,7 +159,7 @@ async def get_chat_list(db: WithDB):
             ChatListEntry(
                 chat_id=now.chat_id,
                 display_name=now.display_name,
-                has_render=now.rendered_file_id is not None,
+                is_completed=now.hwp_file_id is not None,
             )
         )
 
@@ -202,9 +203,11 @@ async def get_chat_detail(db: WithDB, chat_id: int):
 
     return ChatDetailResponse(
         display_name=chat.display_name,
-        has_render=chat.rendered_file_id is not None,
+        is_completed=chat.hwp_file_id is not None,
+        hwp_file_id=chat.hwp_file_id,
+        pdf_file_id=chat.pdf_file_id,
         progress=None,
-        target_doc=chat.target_doc_id,
+        template_id=chat.template_id,
         source_docs=[x.doc_id for x in source_docs],
         messages=messages,
     )
@@ -235,12 +238,29 @@ async def rename_chat_route(db: WithDB, chat_id: int, body: RenameChatRequest):
     return {}
 
 
-@router.get("/{chat_id}/render")
-async def get_chat_rendered_document(db: WithDB, chat_id: int):
-    file_id = await load_rendered_document(db, chat_id)
-    if file_id is None:
-        raise HTTPException(500, "document not yet ready")
+@router.get("/{chat_id}/hwp")
+async def get_chat_hwp(db: WithDB, chat_id: int):
+    try:
+        chat = await db.get_one(Chat, chat_id)
+    except NoResultFound:
+        raise HTTPException(404, "chat not found")
 
-    file_path = get_file_path(file_id)
+    if chat.hwp_file_id is None:
+        raise HTTPException(404, "hwp not ready")
 
-    return FileResponse(file_path, media_type="text/json")
+    file_path = get_file_path(chat.hwp_file_id)
+    return FileResponse(file_path, media_type="application/x-hwp", filename=f"{chat.display_name}.hwp")
+
+
+@router.get("/{chat_id}/pdf")
+async def get_chat_pdf(db: WithDB, chat_id: int):
+    try:
+        chat = await db.get_one(Chat, chat_id)
+    except NoResultFound:
+        raise HTTPException(404, "chat not found")
+
+    if chat.pdf_file_id is None:
+        raise HTTPException(404, "pdf not ready")
+
+    file_path = get_file_path(chat.pdf_file_id)
+    return FileResponse(file_path, media_type="application/pdf", filename=f"{chat.display_name}.pdf")

@@ -112,8 +112,14 @@ def fill_template(output_path: str | list[str], template_id: int, data: BaseMode
         hwp.replace_templates({**field_mapping, **text_mapping})
         hwp.replace_table_templates(table_mapping)
 
+        def _save(path: str):
+            if path.lower().endswith(".pdf"):
+                hwp.save_as(path, arg="PDF")
+            else:
+                hwp.save_as(path)
+
         if isinstance(output_path, str):
-            hwp.save_as(output_path)
+            _save(output_path)
         else:
             for path in output_path:
-                hwp.save_as(path)
+                _save(path)
