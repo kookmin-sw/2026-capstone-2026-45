@@ -25,6 +25,7 @@ from llm2doc.repository.document import (
     load_document_image,
     rename_document,
     delete_document,
+    append_document_log,
 )
 from llm2doc.repository.file import get_file_path
 
@@ -102,7 +103,7 @@ async def create_document(file: Annotated[UploadFile, File()], db: WithDB):
     await asyncio.to_thread(copy_file)
 
     async with db.begin():
-        file_row = FileRow(file_id=file_id, mime_type=mime_type)
+        file_row = FileRow(file_id=file_id, mime_type=mime_type, extension=file_ext)
         doc = Document(display_name=file.filename, original_file=file_row)
         db.add(doc)
 
@@ -111,7 +112,7 @@ async def create_document(file: Annotated[UploadFile, File()], db: WithDB):
 
     asyncio.create_task(create_document_worker(db.bind, doc_id, file_id, file_type, True))
 
-    return {"id": doc_id}
+    return {"doc_id": doc_id}
 
 
 @router.post("/{doc_id}/artifacts/rebuild")
@@ -137,7 +138,7 @@ async def create_document_worker(engine: Any, doc_id: int, file_id: uuid.UUID, f
 
                 # FIXME: Fake MIME type
                 for i, img_id in enumerate(img_ids):
-                    file = FileRow(file_id=img_id, mime_type="image/png")
+                    file = FileRow(file_id=img_id, mime_type="image/png", extension="png")
                     doc.images.add(DocumentImage(file=file, display_order=i + 1))
 
     async def update_log_status(status: DocumentStatus, log: str):
@@ -146,7 +147,7 @@ async def create_document_worker(engine: Any, doc_id: int, file_id: uuid.UUID, f
                 doc = await sess.get_one(Document, doc_id)
 
                 doc.process_status = status
-                doc.process_log += f"{log}\n"
+                await append_document_log(sess, doc_id, log.strip())
 
     def serialize_pdf():
         img_ids: list[uuid.UUID] = []

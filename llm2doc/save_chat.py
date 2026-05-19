@@ -37,8 +37,11 @@ async def save_chat_messages(db: AsyncSession, chat_id: int, save_path: str):
 
             f_messages.write(msg.content_text + "\n\n")
 
-    stmt = select(Chat.rendered_file_id).where(Chat.chat_id == chat_id)
-    rendered_file_id = (await db.execute(stmt)).scalar_one()
+    stmt = select(Chat.hwp_file_id, Chat.pdf_file_id).where(Chat.chat_id == chat_id)
+    hwp_file_id, pdf_file_id = (await db.execute(stmt)).one()
 
-    if rendered_file_id is not None:
-        shutil.copyfile(get_file_path(rendered_file_id), final_path)
+    if hwp_file_id is not None:
+        shutil.copyfile(get_file_path(hwp_file_id), os.path.join(save_path, "output.hwp"))
+
+    if pdf_file_id is not None:
+        shutil.copyfile(get_file_path(pdf_file_id), os.path.join(save_path, "output.pdf"))

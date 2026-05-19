@@ -3,7 +3,7 @@ import re
 import json
 import asyncio
 import time
-
+import tempfile
 from pathlib import Path
 from pydantic import BaseModel
 from PIL import Image
@@ -23,8 +23,10 @@ from llm2doc.render_image import render_document, render_page, RenderedPage
 from llm2doc.tool_fetch_source_document import ToolFetchSourceDocument
 from llm2doc.tool_search_source_document import ToolSearchSourceDocument
 from llm2doc.repository.document import load_document, load_document_image_all
-from llm2doc.repository.file import get_file_path
-from llm2doc.repository.chat import save_rendered_document
+from llm2doc.repository.file import get_file_path, create_file
+from llm2doc.repository.chat import save_chat_artifacts
+from llm2doc.template._fill import fill_template
+from llm2doc.template._template_1 import EXAMPLE_1
 
 
 PROMPT_WRITE = """
@@ -651,183 +653,60 @@ async def write_document(
     return final_document_text
 
 
-@beartype
 async def create_document(
     ctx: WriteContext,
     query: str | None,
 ):
-    """문서 생성부터 결과 이미지 렌더링까지 전체 작업을 수행한다."""
+    """문서 생성부터 결과 HWP/PDF 저장까지 수행한다."""
     run_started = time.perf_counter()
     if query is None:
         query = "소스 문서 내용을 기반으로 작성해줘."
 
-    from llm2doc.entity.message import MessageDepth
-
     await ctx.append_message(MessageDepth.USER, query, is_markdown=True)
-
-    async with ctx.pipeline_ctx.with_db() as db:
-        target_doc_entity = await load_document(db, ctx.target_doc_id)
-        source_doc_entities = [await load_document(db, doc_id) for doc_id in ctx.source_doc_ids]
-
-        target_doc_info = {
-            "doc_id": target_doc_entity.doc_id,
-            "display_name": target_doc_entity.display_name,
-        }
-        source_doc_infos = [
-            {
-                "tool_document_id": index,
-                "doc_id": doc.doc_id,
-                "display_name": doc.display_name,
-            }
-            for index, doc in enumerate(source_doc_entities, start=1)
-        ]
-
-    if ctx.tracer is not None:
-        ctx.tracer.update_summary(
-            status="running",
-            chat_id=ctx.chat_id,
-            query=query,
-            started_at=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-            target_doc_id=target_doc_info["doc_id"],
-            target_display_name=target_doc_info["display_name"],
-            target_doc=target_doc_info,
-            source_documents=source_doc_infos,
-            source_docs=source_doc_infos,
-        )
-
-    # output_dir_name = RESULT_OUTPUT_DIR_NAME or f"{'_'.join(src_docs)}_{target_doc}"
-    # output_dir = os.path.join(RESULT_OUTPUT_ROOT, output_dir_name)
-    # os.makedirs(output_dir, exist_ok=True)
-    # semantic_artifacts_root = Path(output_dir) / SEMANTIC_ARTIFACTS_DIRNAME
 
     await ctx.append_trace(
         {
             "type": "run_started",
             "component": "create_document",
             "query": query,
-            "target_doc": target_doc_info,
-            "source_docs": source_doc_infos,
+            "template_id": ctx.template_id,
         }
     )
 
-    # 문서 불러와서 파싱
-    # 소스/타깃 문서를 모두 OCR 구조로 로딩한다.
+    # 1. Data Source: Use hardcoded EXAMPLE_1 for now
+    data = EXAMPLE_1
 
-    # TODO
-    # semantic_visualization_paths = ensure_semantic_visualizations(
-    #     src_docs,
-    #     semantic_artifacts_root,
-    # )
+    # 2. HWP Filling & 3. PDF Conversion
+    async with ctx.trace_step("generation", "generate_artifacts"):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            hwp_path = os.path.join(tmp_dir, "output.hwp")
+            pdf_path = os.path.join(tmp_dir, "output.pdf")
 
-    async with ctx.trace_step(
-        "artifact",
-        "artifact",
-        {"document_ids": [ctx.target_doc_id, *ctx.source_doc_ids], "target_doc": target_doc_info},
-    ):
-        await build_artifact(ctx.pipeline_ctx.engine, [ctx.target_doc_id, *ctx.source_doc_ids])
+            # fill_template currently uses data/template_1.hwp hardcoded
+            # It can take a list of paths to save as
+            await asyncio.to_thread(fill_template, [hwp_path, pdf_path], ctx.template_id, data)
 
-    src_docs_parsed: list[OCRArtifact] = []
-    src_sem_artifacts: list[SemanticArtifact] = []
+            # 4. Artifact Persistence
+            async with ctx.pipeline_ctx.with_db() as db:
 
-    async with ctx.trace_step("create_document", "load_source", {"source_docs": source_doc_infos}):
-        for src_doc in ctx.source_doc_ids:
-            ocr = await get_or_build_artifact(ctx.pipeline_ctx.engine, src_doc, OCRArtifactPipeline)
-            src_docs_parsed.append(ocr)
+                def open_file(p):
+                    return open(p, "rb")
 
-            sem = await get_or_build_artifact(ctx.pipeline_ctx.engine, src_doc, SemanticArtifactPipeline)
-            src_sem_artifacts.append(sem)
+                hwp_file_io = await asyncio.to_thread(open_file, hwp_path)
+                pdf_file_io = await asyncio.to_thread(open_file, pdf_path)
 
-    async with ctx.trace_step("create_document", "load_target", {"target_doc": target_doc_info}):
-        target_doc_parsed: OCRArtifact = await get_or_build_artifact(
-            ctx.pipeline_ctx.engine, ctx.target_doc_id, OCRArtifactPipeline
-        )
-        target_doc_style: StyleArtifact = await get_or_build_artifact(
-            ctx.pipeline_ctx.engine, ctx.target_doc_id, StyleArtifactPipeline
-        )
+                try:
+                    hwp_file = await create_file(
+                        db, hwp_file_io, mime_type="application/x-hwp", extension=".hwp"
+                    )
+                    pdf_file = await create_file(
+                        db, pdf_file_io, mime_type="application/pdf", extension=".pdf"
+                    )
 
-    async with ctx.pipeline_ctx.with_db() as db:
-        file_entities = await load_document_image_all(db, ctx.target_doc_id)
-        file_ids = [x.file_id for x in file_entities]
-
-    target_doc_images = await asyncio.to_thread(lambda: [Image.open(get_file_path(x)) for x in file_ids])
-
-    # LLM에게 문서를 작성시킴
-    # 문서 생성 자체는 Responses API를 쓰는 LLM 호출 루프에서 처리한다.
-    client = AsyncOpenAI(base_url=os.environ["OPENAI_BASE_URL"], api_key=os.environ["OPENAI_API_KEY"])
-
-    async with ctx.trace_step("llm", "llm_tool_loop", {"target_doc": target_doc_info, "source_docs": source_doc_infos}):
-        imagine = await write_document(
-            ctx,
-            client,
-            query,
-            src_docs_parsed,
-            target_doc_parsed,
-            semantic_artifacts=src_sem_artifacts,
-            source_doc_infos=source_doc_infos,
-            component="create_document",
-        )
-
-    # 작성한 문서를 렌더링함
-    htmls = [[cast(str | None, None) for _ in x.blocks] for x in target_doc_parsed.pages]
-
-    # LLM이 반환한 최종 문서 문자열에서 블록별 텍스트/테이블 HTML을 추출한다.
-    soup = BeautifulSoup(imagine.strip(), "lxml")
-    document = soup.find("document")
-    assert document is not None, "LLM이 <document> 형식의 최종 문서를 생성하지 않았습니다."
-
-    for i, page in enumerate(document.find_all("page", recursive=False)):
-        for j, block in enumerate(page.find_all("div", recursive=False)):
-            m = REGEX_DIV_ID.match(str(block.attrs["id"]))
-            if m is None:
-                continue
-
-            block_page = int(m[1]) - 1
-            block_idx = int(m[2]) - 1
-
-            if block_page < 0 or len(htmls) <= block_page or block_idx < 0 or len(htmls[block_page]) <= block_idx:
-                print(f"[WARN] Invalid div: {block}")
-                continue
-
-            if block.find("img") is not None:
-                print(f"[WARN] Ignoring div containing img: {block}")
-                # texts[block_page][block_idx] = "[이미지]"
-                continue
-
-            htmls[block_page][block_idx] = block.decode_contents()
-
-    await ctx.append_trace(
-        {
-            "type": "render_started",
-            "component": "create_document",
-            "page_count": len(target_doc_images),
-            "target_doc": target_doc_info,
-        }
-    )
-    render_started = time.perf_counter()
-
-    def finalize_render():
-        rendered_pages: list[RenderedPage] = []
-
-        for i, (page, img) in enumerate(zip(target_doc_parsed.pages, target_doc_images)):
-            rendered_pages.append(render_page(page, img, htmls[i], target_doc_style.pages[i], f"page-{i + 1}"))
-
-        return render_document(rendered_pages)
-
-    rendered_doc = await asyncio.to_thread(finalize_render)
-    rendered_payload = json.loads(rendered_doc.model_dump_json())
-    ctx.trace_file("output/final_render.json", rendered_payload)
-    await ctx.append_trace(
-        {
-            "type": "render_completed",
-            "component": "create_document",
-            "page_count": len(target_doc_images),
-            "duration_ms": (time.perf_counter() - render_started) * 1000,
-            "target_doc": target_doc_info,
-        }
-    )
-
-    async with ctx.pipeline_ctx.with_db() as db:
-        await save_rendered_document(db, ctx.chat_id, rendered_doc.model_dump_json())
+                    await save_chat_artifacts(db, ctx.chat_id, hwp_file.file_id, pdf_file.file_id)
+                finally:
+                    hwp_file_io.close()
+                    pdf_file_io.close()
 
     total_duration_ms = (time.perf_counter() - run_started) * 1000
     if ctx.tracer is not None:
@@ -841,7 +720,6 @@ async def create_document(
             "type": "run_completed",
             "component": "create_document",
             "duration_ms": total_duration_ms,
-            "target_doc": target_doc_info,
-            "source_docs": source_doc_infos,
+            "template_id": ctx.template_id,
         }
     )

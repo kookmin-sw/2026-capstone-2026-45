@@ -59,7 +59,7 @@ async def main():
 
         async with AsyncSession(engine) as db:
             async with db.begin():
-                chat_id = await create_chat(db, timestamp, target_doc, source_docs)
+                chat_id = await create_chat(db, timestamp, template_id=1, source_docs=source_docs)
 
         tracer = GenerationTracer(f"debug_{timestamp}", run_id=f"chat-{chat_id}")
         tracer.update_summary(status="created", chat_id=chat_id, query=query)
@@ -67,7 +67,7 @@ async def main():
         ctx = WriteContext(
             pipeline_ctx=pipeline_ctx,
             chat_id=chat_id,
-            target_doc_id=target_doc,
+            template_id=1,
             source_doc_ids=source_docs,
             tracer=tracer,
         )
