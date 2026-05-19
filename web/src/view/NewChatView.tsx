@@ -4,6 +4,7 @@ import { ChatBox } from "#root/component/ChatBox";
 import { DocumentCard } from "#root/component/DocumentCard.tsx";
 import { DocumentCardList } from "#root/component/DocumentCardList.tsx";
 import { EmptyDocumentList } from "#root/component/EmptyDocumentList.tsx";
+import { TEMPLATES } from "#root/constant";
 import { useMutateCreateChat } from "#root/query/createChat";
 import { useMutateCreateDocument } from "#root/query/createDocument";
 import {
@@ -25,7 +26,9 @@ export const NewChatView = () => {
 
 	const handleUpload = async (file: File | null) => {
 		if (file) {
-			await createDocument(file);
+			const newDoc = await createDocument(file);
+			// Uploaded files are always added to Source Documents
+			setSourceDocs((prev) => [...new Set([...prev, newDoc.doc_id])]);
 		}
 	};
 
@@ -33,7 +36,6 @@ export const NewChatView = () => {
 
 	const handleCreateChat = async (query: string) => {
 		if (!isDocValid) {
-			// UI상 어짜피 막혀있음
 			return;
 		}
 
@@ -41,7 +43,7 @@ export const NewChatView = () => {
 
 		try {
 			const chatId = await createChat({
-				target_doc: targetDoc,
+				template_id: targetDoc,
 				source_docs: sourceDocs,
 				query,
 			});
@@ -62,84 +64,119 @@ export const NewChatView = () => {
 		}
 	};
 
-	const selections: { id: number; kind: "source" | "target" }[] =
-		sourceDocs.map((docId) => ({ id: docId, kind: "target" }));
-	if (targetDoc !== null) {
-		selections.push({ id: targetDoc, kind: "source" });
-	}
-
-	const removeSelection = (docId: number) => {
-		if (targetDoc === docId) setTargetDoc(null);
-		setSourceDocs((prev) => prev.filter((id) => id !== docId));
+	const removeSelection = (docId: number, kind: "target" | "source") => {
+		if (kind === "target") {
+			if (targetDoc === docId) setTargetDoc(null);
+		} else {
+			setSourceDocs((prev) => prev.filter((id) => id !== docId));
+		}
 	};
-
-	if (docs.length === 0) {
-		return (
-			<div className="flex-1 p-8">
-				<FileButton onChange={handleUpload} accept="application/pdf,text/plain">
-					{(props) => <EmptyDocumentList onAddFile={props.onClick} />}
-				</FileButton>
-			</div>
-		);
-	}
 
 	return (
 		<div className="flex-1 flex flex-col overflow-hidden">
 			<div className="flex-1 p-8 overflow-y-auto">
-				<div className="max-w-5xl mx-auto">
-					<h1 className="text-3xl font-bold text-foreground pb-8">
-						새 채팅 시작
-					</h1>
+				<div className="max-w-5xl mx-auto space-y-12">
+					<h1 className="text-3xl font-bold text-foreground">새 채팅 시작</h1>
 
-					<DocumentCardList>
-						{docs.map((doc) => {
-							const isTarget = targetDoc === doc.doc_id;
-							const isSource = sourceDocs.includes(doc.doc_id);
+					{/* Top Section: Template Selection */}
+					<section>
+						<h2 className="text-xl font-semibold mb-6">템플릿 선택</h2>
+						<DocumentCardList>
+							{TEMPLATES.map((template) => {
+								const isTarget = targetDoc === template.id;
 
-							return (
-								<DocumentCard
-									key={doc.doc_id}
-									document={doc}
-									onOpen={() => {}}
-									selectionState={
-										isTarget ? "target" : isSource ? "source" : undefined
-									}
-									buttons={[
-										{
-											variant: isTarget ? "light" : "filled",
-											color: "blue",
-											text: isTarget ? "선택 취소" : "타겟 문서로 선택",
-											action: (docId: number) => {
-												if (!isTarget) {
-													setTargetDoc(docId);
-													setSourceDocs((prev) =>
-														prev.filter((id) => id !== docId),
-													);
-												} else {
-													removeSelection(docId);
-												}
+								return (
+									<DocumentCard
+										key={template.id}
+										document={{
+											doc_id: template.id,
+											display_name: template.name,
+											thumbnail: template.thumbnail,
+										}}
+										onOpen={() => {}}
+										selectionState={isTarget ? "target" : undefined}
+										buttons={[
+											{
+												variant: isTarget ? "light" : "filled",
+												color: "blue",
+												text: isTarget ? "선택 취소" : "템플릿으로 선택",
+												action: (id: number) => {
+													if (!isTarget) {
+														setTargetDoc(id);
+													} else {
+														setTargetDoc(null);
+													}
+												},
 											},
-										},
-										{
-											variant: isSource ? "light" : "filled",
-											color: "gray",
-											text: isSource ? "선택 취소" : "소스 문서로 선택",
-											action: (docId: number) => {
-												if (!isSource) {
-													setSourceDocs((prev) => [
-														...new Set([...prev, docId]),
-													]);
-													if (targetDoc === docId) setTargetDoc(null);
-												} else {
-													removeSelection(docId);
-												}
-											},
-										},
-									]}
-								/>
-							);
-						})}
-					</DocumentCardList>
+										]}
+									/>
+								);
+							})}
+						</DocumentCardList>
+					</section>
+
+					{/* Bottom Section: Source Document Selection */}
+					<section>
+						<div className="flex items-center justify-between mb-6">
+							<h2 className="text-xl font-semibold">참조 문서 선택</h2>
+							<FileButton
+								onChange={handleUpload}
+								accept="application/pdf,text/plain"
+							>
+								{(props) => (
+									<button
+										type="button"
+										onClick={props.onClick}
+										className="text-sm text-primary hover:underline"
+									>
+										+ 문서 업로드
+									</button>
+								)}
+							</FileButton>
+						</div>
+
+						{docs.length === 0 ? (
+							<EmptyDocumentList
+								onAddFile={() => {
+									const btn = document.querySelector(
+										'input[type="file"]',
+									) as HTMLInputElement;
+									btn?.click();
+								}}
+							/>
+						) : (
+							<DocumentCardList>
+								{docs.map((doc) => {
+									const isSource = sourceDocs.includes(doc.doc_id);
+
+									return (
+										<DocumentCard
+											key={doc.doc_id}
+											document={doc}
+											onOpen={() => {}}
+											selectionState={isSource ? "source" : undefined}
+											buttons={[
+												{
+													variant: isSource ? "light" : "filled",
+													color: "gray",
+													text: isSource ? "선택 취소" : "소스 문서로 선택",
+													action: (docId: number) => {
+														if (!isSource) {
+															setSourceDocs((prev) => [
+																...new Set([...prev, docId]),
+															]);
+														} else {
+															removeSelection(docId, "source");
+														}
+													},
+												},
+											]}
+										/>
+									);
+								})}
+							</DocumentCardList>
+						)}
+					</section>
 				</div>
 			</div>
 
@@ -151,9 +188,11 @@ export const NewChatView = () => {
 						isStreaming={false}
 						disabled={!isDocValid}
 						placeholder={
-							isDocValid
-								? "원하는 문서 내용을 알려주세요"
-								: "타깃 문서를 먼저 선택하세요"
+							!targetDoc
+								? "템플릿을 먼저 선택하세요"
+								: sourceDocs.length === 0
+									? "참조 문서를 선택하세요"
+									: "원하는 문서 내용을 알려주세요"
 						}
 					/>
 				</div>
