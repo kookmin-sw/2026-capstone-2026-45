@@ -3,6 +3,7 @@ import { z } from "zod";
 import { axiosInstance } from "#root/constant.ts";
 
 export const ChatMessageEntry = z.object({
+	message_id: z.int32(),
 	depth: z.int32(),
 	content: z.string(),
 	is_markdown: z.boolean(),
@@ -18,6 +19,7 @@ export const ChatDetailResponse = z.object({
 	template_id: z.int32(),
 	source_docs: z.array(z.int32()),
 	messages: z.array(ChatMessageEntry),
+	status: z.number().int(),
 });
 
 export type ChatMessageEntry = z.infer<typeof ChatMessageEntry>;

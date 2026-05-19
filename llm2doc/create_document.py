@@ -23,15 +23,22 @@ from llm2doc.entity.message import MessageDepth
 from llm2doc.number_guard import build_number_guard_report, extract_source_evidence_text, sanitize_unsupported_numbers
 from llm2doc.passage_plan import build_target_passage_prompt_context
 from llm2doc.passage_visual_report import PassageVisualDocument, write_passage_visual_report
+from llm2doc.entity.chat import Chat, ChatStatus
 from llm2doc.render_image import render_document, render_page, RenderedPage
 from llm2doc.table_retrieval import run_table_retrieval_preflight
 from llm2doc.tool_fetch_source_document import ToolFetchSourceDocument
 from llm2doc.tool_search_source_document import ToolSearchSourceDocument
 from llm2doc.repository.document import load_document, load_document_image_all
 from llm2doc.repository.file import get_file_path, create_file
-from llm2doc.repository.chat import save_chat_artifacts
+from llm2doc.repository.chat import (
+    save_chat_artifacts,
+    update_chat_status,
+    update_chat_metadata,
+    append_chat_message,
+)
 from llm2doc.template._fill import fill_template
 from llm2doc.template._template_1 import EXAMPLE_1
+from llm2doc.company_detection import detect_company
 
 
 def env_flag_enabled(name: str, default: bool = True) -> bool:
@@ -1024,7 +1031,7 @@ async def write_document(
         for tool_call in pending_calls:
             if tool_call.type != "function":
                 continue
-            
+
             await ctx.append_trace(
                 {
                     "type": "tool_requested",
@@ -1113,67 +1120,120 @@ async def create_document(
 ):
     """문서 생성부터 결과 HWP/PDF 저장까지 수행한다."""
     run_started = time.perf_counter()
-    if query is None:
-        query = "소스 문서 내용을 기반으로 작성해줘."
 
-    await ctx.append_message(MessageDepth.USER, query, is_markdown=True)
+    async with ctx.pipeline_ctx.with_db() as db:
+        chat = await db.get(Chat, ctx.chat_id)
+        if not chat:
+            return
+        status = ChatStatus(chat.status)
+        metadata = chat.metadata_json or {}
 
-    await ctx.append_trace(
-        {
-            "type": "run_started",
-            "component": "create_document",
-            "query": query,
-            "template_id": ctx.template_id,
-        }
-    )
+    if status == ChatStatus.EXTRACTING_COMPANY_INFO:
+        await ctx.append_trace(
+            {
+                "type": "extracting_company_info",
+                "component": "create_document",
+                "query": query,
+            }
+        )
 
-    # 1. Data Source: Use hardcoded EXAMPLE_1 for now
-    data = EXAMPLE_1
+        info = await detect_company(query or "")
 
-    # 2. HWP Filling & 3. PDF Conversion
-    async with ctx.trace_step("generation", "generate_artifacts"):
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            hwp_path = os.path.join(tmp_dir, "output.hwp")
-            pdf_path = os.path.join(tmp_dir, "output.pdf")
-
-            # fill_template currently uses data/template_1.hwp hardcoded
-            # It can take a list of paths to save as
-            await asyncio.to_thread(fill_template, [hwp_path, pdf_path], ctx.template_id, data)
-
-            # 4. Artifact Persistence
+        if info.company_name or info.ticker:
+            # Success: update metadata and proceed to generation
+            metadata.update(info.model_dump())
             async with ctx.pipeline_ctx.with_db() as db:
+                await update_chat_metadata(db, ctx.chat_id, metadata)
+                await update_chat_status(db, ctx.chat_id, ChatStatus.GENERATING_REPORT)
+                await append_chat_message(
+                    db,
+                    ctx.chat_id,
+                    MessageDepth.ASSISTANT,
+                    f"기업 {info.company_name or ''} {f'({info.ticker})' if info.ticker else ''}에 대해 리포트를 작성할게요.",
+                )
+                await db.commit()
+            status = ChatStatus.GENERATING_REPORT
+        else:
+            # No info found: wait for user input
+            async with ctx.pipeline_ctx.with_db() as db:
+                await update_chat_status(db, ctx.chat_id, ChatStatus.AWAITING_USER_INPUT_COMPANY)
+                await append_chat_message(
+                    db,
+                    ctx.chat_id,
+                    MessageDepth.ASSISTANT,
+                    "기업명/종목코드를 감지할 수 없어요. 다시 입력해주세요.",
+                )
+                await db.commit()
+            return
 
-                def open_file(p):
-                    return open(p, "rb")
+    if status == ChatStatus.GENERATING_REPORT:
+        await ctx.append_trace(
+            {
+                "type": "run_started",
+                "component": "create_document",
+                "template_id": ctx.template_id,
+            }
+        )
 
-                hwp_file_io = await asyncio.to_thread(open_file, hwp_path)
-                pdf_file_io = await asyncio.to_thread(open_file, pdf_path)
+        # 1. Data Source: Use EXAMPLE_1 and inject metadata
+        data = EXAMPLE_1.model_copy(deep=True)
+        if metadata.get("company_name"):
+            data.company.name = metadata["company_name"]
+        if metadata.get("ticker"):
+            data.company.ticker = metadata["ticker"]
+
+        # 2. HWP Filling & 3. PDF Conversion
+        async with ctx.trace_step("generation", "generate_artifacts"):
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                hwp_path = os.path.join(tmp_dir, "output.hwp")
+                pdf_path = os.path.join(tmp_dir, "output.pdf")
 
                 try:
-                    hwp_file = await create_file(
-                        db, hwp_file_io, mime_type="application/x-hwp", extension=".hwp"
-                    )
-                    pdf_file = await create_file(
-                        db, pdf_file_io, mime_type="application/pdf", extension=".pdf"
-                    )
+                    await asyncio.to_thread(fill_template, [hwp_path, pdf_path], ctx.template_id, data)
+                except Exception as e:
+                    async with ctx.pipeline_ctx.with_db() as db:
+                        await update_chat_status(db, ctx.chat_id, ChatStatus.FAILED)
+                        await append_chat_message(
+                            db,
+                            ctx.chat_id,
+                            MessageDepth.ASSISTANT,
+                            f"리포트 생성 중 오류가 발생했습니다: {str(e)}",
+                        )
+                        await db.commit()
+                    raise
 
-                    await save_chat_artifacts(db, ctx.chat_id, hwp_file.file_id, pdf_file.file_id)
-                finally:
-                    hwp_file_io.close()
-                    pdf_file_io.close()
+                # 4. Artifact Persistence
+                async with ctx.pipeline_ctx.with_db() as db:
 
-    total_duration_ms = (time.perf_counter() - run_started) * 1000
-    if ctx.tracer is not None:
-        ctx.tracer.update_summary(
-            status="completed",
-            completed_at=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-            total_duration_ms=total_duration_ms,
+                    def open_file(p):
+                        return open(p, "rb")
+
+                    hwp_file_io = await asyncio.to_thread(open_file, hwp_path)
+                    pdf_file_io = await asyncio.to_thread(open_file, pdf_path)
+
+                    try:
+                        hwp_file = await create_file(db, hwp_file_io, mime_type="application/x-hwp", extension=".hwp")
+                        pdf_file = await create_file(db, pdf_file_io, mime_type="application/pdf", extension=".pdf")
+
+                        await save_chat_artifacts(db, ctx.chat_id, hwp_file.file_id, pdf_file.file_id)
+                        await update_chat_status(db, ctx.chat_id, ChatStatus.COMPLETED)
+                        await db.commit()
+                    finally:
+                        hwp_file_io.close()
+                        pdf_file_io.close()
+
+        total_duration_ms = (time.perf_counter() - run_started) * 1000
+        if ctx.tracer is not None:
+            ctx.tracer.update_summary(
+                status="completed",
+                completed_at=time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                total_duration_ms=total_duration_ms,
+            )
+        await ctx.append_trace(
+            {
+                "type": "run_completed",
+                "component": "create_document",
+                "duration_ms": total_duration_ms,
+                "template_id": ctx.template_id,
+            }
         )
-    await ctx.append_trace(
-        {
-            "type": "run_completed",
-            "component": "create_document",
-            "duration_ms": total_duration_ms,
-            "template_id": ctx.template_id,
-        }
-    )

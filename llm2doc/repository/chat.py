@@ -12,12 +12,18 @@ from llm2doc.entity.message import Message, MessageDepth
 from llm2doc.repository.file import create_file
 
 
-async def create_chat(db: AsyncSession, name: str, template_id: int, source_docs: Iterable[int]):
+async def create_chat(
+    db: AsyncSession,
+    name: str,
+    template_id: int,
+    source_docs: Iterable[int],
+    status: int = 0,
+):
     sources: list[ChatSource] = []
     for src_doc_id in source_docs:
         sources.append(ChatSource(doc_id=src_doc_id))
 
-    chat = Chat(display_name=name, template_id=template_id, source_docs=sources)
+    chat = Chat(display_name=name, template_id=template_id, source_docs=sources, status=status)
     db.add(chat)
     await db.flush([chat])
 
@@ -71,6 +77,26 @@ async def save_chat_artifacts(db: AsyncSession, chat_id: int, hwp_file_id: UUID,
         update(Chat)
         .where(Chat.chat_id == chat_id)
         .values(hwp_file_id=hwp_file_id, pdf_file_id=pdf_file_id)
+    )
+
+    await db.execute(stmt)
+
+
+async def update_chat_status(db: AsyncSession, chat_id: int, status: int):
+    stmt = (
+        update(Chat)
+        .where(Chat.chat_id == chat_id)
+        .values(status=status)
+    )
+
+    await db.execute(stmt)
+
+
+async def update_chat_metadata(db: AsyncSession, chat_id: int, metadata: dict):
+    stmt = (
+        update(Chat)
+        .where(Chat.chat_id == chat_id)
+        .values(metadata_json=metadata)
     )
 
     await db.execute(stmt)

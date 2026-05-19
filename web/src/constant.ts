@@ -25,6 +25,17 @@ export const axiosInstance = axios.create({
 	baseURL: "/api",
 });
 
+export const ChatStatus = {
+	CREATED: 0,
+	EXTRACTING_COMPANY_INFO: 10,
+	AWAITING_USER_INPUT_COMPANY: 20,
+	GENERATING_REPORT: 30,
+	COMPLETED: 100,
+	FAILED: 999,
+} as const;
+
+export type ChatStatus = (typeof ChatStatus)[keyof typeof ChatStatus];
+
 axiosInstance.interceptors.response.use(
 	(response) => response,
 	(error) => {
