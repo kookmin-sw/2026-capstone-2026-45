@@ -1,6 +1,6 @@
 import { ActionIcon, Loader, Tooltip } from "@mantine/core";
 import { Download, Printer } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
 import { useAppStore } from "#root/store/useAppStore";
 
@@ -13,12 +13,10 @@ function DocumentRender({
 	chatId,
 	hideControls = false,
 	initialZoom = 1.0,
-	autoPrint = false,
 }: {
 	chatId?: string;
 	hideControls?: boolean;
 	initialZoom?: number;
-	autoPrint?: boolean;
 }) {
 	const [zoom, setZoom] = useState(initialZoom);
 	const [numPages, setNumPages] = useState<number>();
@@ -27,18 +25,9 @@ function DocumentRender({
 
 	const pdfUrl = targetChatId ? `/api/chats/${targetChatId}/pdf` : null;
 
-	useEffect(() => {
-		if (autoPrint && numPages) {
-			const timer = setTimeout(() => {
-				window.print();
-			}, 1000);
-			return () => clearTimeout(timer);
-		}
-	}, [autoPrint, numPages]);
-
 	const handlePrint = () => {
 		if (targetChatId) {
-			window.open(`/chat/${targetChatId}/print`, "_blank");
+			window.open(`/api/chats/${targetChatId}/pdf`, "_blank");
 		}
 	};
 
@@ -102,7 +91,7 @@ function DocumentRender({
 					</div>
 				</div>
 			)}
-			<div className="printable flex-1 overflow-auto bg-muted p-4 flex flex-col items-center gap-4">
+			<div className="flex-1 overflow-auto bg-muted p-4 flex flex-col items-center gap-4">
 				{pdfUrl ? (
 					<Document
 						file={pdfUrl}

@@ -112,7 +112,7 @@ async def create_document(file: Annotated[UploadFile, File()], db: WithDB):
 
     asyncio.create_task(create_document_worker(db.bind, doc_id, file_id, file_type, True))
 
-    return {"id": doc_id}
+    return {"doc_id": doc_id}
 
 
 @router.post("/{doc_id}/artifacts/rebuild")

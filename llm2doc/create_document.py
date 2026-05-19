@@ -24,7 +24,7 @@ from llm2doc.tool_fetch_source_document import ToolFetchSourceDocument
 from llm2doc.tool_search_source_document import ToolSearchSourceDocument
 from llm2doc.repository.document import load_document, load_document_image_all
 from llm2doc.repository.file import get_file_path, create_file
-from llm2doc.repository.chat import save_chat_artifacts, save_rendered_document
+from llm2doc.repository.chat import save_chat_artifacts
 from llm2doc.template._fill import fill_template
 from llm2doc.template._template_1 import EXAMPLE_1
 

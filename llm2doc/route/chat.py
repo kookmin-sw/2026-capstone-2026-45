@@ -98,17 +98,17 @@ class RenameChatRequest(BaseModel):
 
 @router.post("")
 async def create_chat_route(db: WithDB, thread_pool: WithThreadPool, body: CreateChatRequest):
-    all_exists = await check_document_exists(db, body.source_docs)
-    if not all_exists:
-        raise HTTPException(404, "document not found")
-
-    all_ready = await is_all_documents_completed(db, body.source_docs)
-    if not all_ready:
-        raise HTTPException(400, "document not ready")
-
     display_name = body.query.strip()[:32].strip()
 
     async with db.begin():
+        all_exists = await check_document_exists(db, body.source_docs)
+        if not all_exists:
+            raise HTTPException(404, "document not found")
+
+        all_ready = await is_all_documents_completed(db, body.source_docs)
+        if not all_ready:
+            raise HTTPException(400, "document not ready")
+
         chat_id = await create_chat(db, display_name, template_id=body.template_id, source_docs=body.source_docs)
 
     tracer = GenerationTracer.for_chat(chat_id)
@@ -263,4 +263,9 @@ async def get_chat_pdf(db: WithDB, chat_id: int):
         raise HTTPException(404, "pdf not ready")
 
     file_path = get_file_path(chat.pdf_file_id)
-    return FileResponse(file_path, media_type="application/pdf", filename=f"{chat.display_name}.pdf")
+    return FileResponse(
+        file_path,
+        media_type="application/pdf",
+        content_disposition_type="inline",
+        filename=f"{chat.display_name}.pdf",
+    )

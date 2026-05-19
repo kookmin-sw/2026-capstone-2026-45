@@ -25,7 +25,6 @@ async def list_all_documents(db: AsyncSession) -> list[DocumentListEntry]:
     result: list[DocumentListEntry] = []
 
     async for row in await db.stream(stmt):
-        print(row)
         result.append(
             DocumentListEntry(
                 doc_id=row.doc_id,

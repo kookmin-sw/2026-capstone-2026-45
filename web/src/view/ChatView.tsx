@@ -31,7 +31,7 @@ export const ChatView = () => {
 
 			{/* Right Half: Artifact */}
 			<div className="w-1/2 flex flex-col bg-muted">
-				{data?.has_render ? (
+				{data?.is_completed ? (
 					<DocumentRender />
 				) : (
 					<div className="flex-1 flex flex-col items-center justify-center text-muted-foreground gap-4">

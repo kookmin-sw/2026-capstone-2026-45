@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from concurrent.futures import ThreadPoolExecutor
 
-from llm2doc.create_document_template import create_document
+from llm2doc.create_document import create_document
 from llm2doc.context.pipeline import PipelineContext
 from llm2doc.context.write import WriteContext
 from llm2doc.debug_trace import GenerationTracer
