@@ -1,4 +1,5 @@
 from pathlib import Path
+from collections import Counter
 from typing import Any, Dict, List, Optional, Tuple
 
 from llm2doc.artifact.semantic.semantic_pipeline.analysis.archetypes import (
@@ -24,8 +25,8 @@ from llm2doc.artifact.semantic.semantic_pipeline.parsing.llm2doc_adapter import 
     resolve_llm2doc_reference_path,
     save_llm2doc_artifacts,
 )
-from llm2doc.artifact.semantic.semantic_pipeline.semantic.semantic import apply_financial_semantic_overlay
-from llm2doc.artifact.semantic.semantic_pipeline.semantic.semantic_types import SemanticConfig
+from llm2doc.artifact.semantic.semantic_pipeline.passage import build_passage_semantics
+from llm2doc.artifact.semantic.semantic_pipeline.semantic.semantic_types import SemanticConfig, SemanticRunSummary
 
 
 def load_llm2doc_paddle_pages(reference_path: str, llm2doc_root: str) -> Tuple[List[CanonicalPage], Dict[str, Any]]:
@@ -76,24 +77,43 @@ def build_reference_outputs(
     canonical_pages: List[CanonicalPage],
     source_bundle: Dict[str, Any],
     semantic_config: Optional[SemanticConfig] = None,
-) -> Tuple[ReferenceTemplate, Dict[str, object], List[Dict[str, object]]]:
+) -> Tuple[ReferenceTemplate, Dict[str, object], List[Dict[str, object]], List[Dict[str, object]], List[Dict[str, object]]]:
     analyses = [classify_page(page) for page in canonical_pages]
     document_family = detect_document_family(canonical_pages, analyses)
     language = detect_language_from_pages(canonical_pages)
-
-    semantic_summary = apply_financial_semantic_overlay(
-        canonical_pages,
-        analyses,
-        config=semantic_config or SemanticConfig(),
-        document_family=document_family,
-    )
+    runtime_config = semantic_config or SemanticConfig()
 
     anchor_pages = anchor_pages_from_analyses(analyses)
+    repeating_elements = detect_repeating_elements(canonical_pages)
+    passages, excluded_blocks, passage_trace = build_passage_semantics(
+        pages=canonical_pages,
+        analyses=analyses,
+        repeating_elements=repeating_elements,
+        config=runtime_config,
+    )
+    fallback_counts = Counter(entry.fallback_reason for entry in passage_trace if entry.fallback_reason)
+    semantic_summary = SemanticRunSummary(
+        mode=runtime_config.mode,
+        backend="passage_qwen_api",
+        model_name=runtime_config.model_name,
+        prompt_version="passage-semantic-v1",
+        page_count=len(canonical_pages),
+        block_count=sum(len(page.blocks) for page in canonical_pages),
+        attempted_count=len(canonical_pages),
+        accepted_count=len([entry for entry in passage_trace if entry.fallback_reason is None]),
+        fallback_count=sum(fallback_counts.values()),
+        needs_review_count=0,
+        avg_role_confidence=0.0,
+        fallback_reasons=dict(fallback_counts),
+        applied_source_counts={"passage": len(passages)},
+        passage_count=len(passages),
+        excluded_block_count=len(excluded_blocks),
+        trace=[],
+    )
     section_order = build_section_order(canonical_pages, anchor_pages)
     style_tokens = build_style_tokens(canonical_pages, anchor_pages, analyses)
     image_slots = build_image_slots(canonical_pages, anchor_pages)
     unsupported_blocks = collect_unsupported_blocks(canonical_pages)
-    repeating_elements = detect_repeating_elements(canonical_pages)
     template_warnings, confidence_summary, unsupported_for_mvp = _review_gate(
         document_family=document_family,
         pages=canonical_pages,
@@ -141,6 +161,8 @@ def build_reference_outputs(
     }
     if semantic_summary.trace:
         diagnostics["semantic_trace"] = [dataclass_to_dict(entry) for entry in semantic_summary.trace]
+    if passage_trace:
+        diagnostics["passage_trace"] = [dataclass_to_dict(entry) for entry in passage_trace]
 
     canonical_payload = [
         {
@@ -154,7 +176,13 @@ def build_reference_outputs(
         }
         for page in canonical_pages
     ]
-    return template, diagnostics, canonical_payload
+    return (
+        template,
+        diagnostics,
+        canonical_payload,
+        [dataclass_to_dict(passage) for passage in passages],
+        [dataclass_to_dict(excluded_block) for excluded_block in excluded_blocks],
+    )
 
 
 def build_reference_template(
@@ -162,18 +190,18 @@ def build_reference_template(
     reference_path: str,
     semantic_config: Optional[SemanticConfig] = None,
     llm2doc_root: Optional[str] = None,
-) -> Tuple[ReferenceTemplate, Dict[str, object], List[Dict[str, object]], Dict[str, Any]]:
+) -> Tuple[ReferenceTemplate, Dict[str, object], List[Dict[str, object]], List[Dict[str, object]], List[Dict[str, object]], Dict[str, Any]]:
     if not llm2doc_root:
         raise ValueError("llm2doc_root is required for semantic_pipeline")
 
     canonical_pages, source_bundle = load_llm2doc_paddle_pages(reference_path, llm2doc_root)
-    template, diagnostics, canonical_payload = build_reference_outputs(
+    template, diagnostics, canonical_payload, passages, excluded_blocks = build_reference_outputs(
         job_id=job_id,
         canonical_pages=canonical_pages,
         source_bundle=source_bundle,
         semantic_config=semantic_config,
     )
-    return template, diagnostics, canonical_payload, source_bundle
+    return template, diagnostics, canonical_payload, passages, excluded_blocks, source_bundle
 
 
 def save_reference_artifacts(
@@ -182,6 +210,8 @@ def save_reference_artifacts(
     template: ReferenceTemplate,
     diagnostics: Dict[str, object],
     canonical_pages: List[Dict[str, object]],
+    passages: List[Dict[str, object]],
+    excluded_blocks: List[Dict[str, object]],
     source_bundle: Dict[str, Any],
 ) -> Dict[str, str]:
     ensure_dir(artifact_dir)
@@ -190,9 +220,13 @@ def save_reference_artifacts(
     semantic_overlay_path = artifact_dir / "semantic_overlay.json"
     diagnostics_path = artifact_dir / "parser_diagnostics.json"
     semantic_trace_path = artifact_dir / "semantic_trace.json"
+    passages_path = artifact_dir / "passages.json"
+    excluded_blocks_path = artifact_dir / "excluded_blocks.json"
 
     save_json(template_path, dataclass_to_dict(template))
     save_json(canonical_pages_path, canonical_pages)
+    save_json(passages_path, passages)
+    save_json(excluded_blocks_path, excluded_blocks)
     save_json(
         semantic_overlay_path,
         [
@@ -220,9 +254,12 @@ def save_reference_artifacts(
         ],
     )
     semantic_trace = diagnostics.pop("semantic_trace", None)
+    passage_trace = diagnostics.pop("passage_trace", None)
     save_json(diagnostics_path, diagnostics)
     if semantic_trace is not None:
         save_json(semantic_trace_path, semantic_trace)
+    if passage_trace is not None:
+        save_json(artifact_dir / "passage_trace.json", passage_trace)
 
     save_llm2doc_artifacts(source_bundle["llm2doc_pages"], artifact_dir)
 
@@ -230,6 +267,8 @@ def save_reference_artifacts(
         "reference_template": str(template_path),
         "canonical_pages": str(canonical_pages_path),
         "semantic_overlay": str(semantic_overlay_path),
+        "passages": str(passages_path),
+        "excluded_blocks": str(excluded_blocks_path),
         "diagnostics": str(diagnostics_path),
         "artifact_dir": str(artifact_dir),
     }
@@ -245,7 +284,7 @@ def parse_reference(
     semantic_config: Optional[SemanticConfig] = None,
     llm2doc_root: Optional[str] = None,
 ) -> Dict[str, str]:
-    template, diagnostics, canonical_pages, source_bundle = build_reference_template(
+    template, diagnostics, canonical_pages, passages, excluded_blocks, source_bundle = build_reference_template(
         job_id=job_id,
         reference_path=reference_path,
         semantic_config=semantic_config,
@@ -257,5 +296,7 @@ def parse_reference(
         template=template,
         diagnostics=diagnostics,
         canonical_pages=canonical_pages,
+        passages=passages,
+        excluded_blocks=excluded_blocks,
         source_bundle=source_bundle,
     )

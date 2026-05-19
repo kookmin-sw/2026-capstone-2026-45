@@ -14,18 +14,30 @@ from typing import Sequence, Any, cast
 from openai.types.responses.response_input_param import ResponseInputParam
 
 
+from llm2doc.api_facts.pipeline import run_api_fact_pipeline
 from llm2doc.artifact.ocr import OCRArtifact, OCRArtifactPipeline
 from llm2doc.artifact.style import StyleArtifact, StyleArtifactPipeline
 from llm2doc.artifact.semantic import SemanticArtifact, SemanticArtifactPipeline
 from llm2doc.artifact.run import build_artifact, get_or_build_artifact
 from llm2doc.context.write import WriteContext
 from llm2doc.entity.message import MessageDepth
+from llm2doc.number_guard import build_number_guard_report, extract_source_evidence_text, sanitize_unsupported_numbers
+from llm2doc.passage_plan import build_target_passage_prompt_context
+from llm2doc.passage_visual_report import PassageVisualDocument, write_passage_visual_report
 from llm2doc.render_image import render_document, render_page, RenderedPage
+from llm2doc.table_retrieval import run_table_retrieval_preflight
 from llm2doc.tool_fetch_source_document import ToolFetchSourceDocument
 from llm2doc.tool_search_source_document import ToolSearchSourceDocument
 from llm2doc.repository.document import load_document, load_document_image_all
 from llm2doc.repository.file import get_file_path
 from llm2doc.repository.chat import save_rendered_document
+
+
+def env_flag_enabled(name: str, default: bool = True) -> bool:
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() not in {"0", "false", "no", "off", "disabled"}
 
 
 PROMPT_WRITE = """
@@ -43,7 +55,7 @@ Use the language of target document, unless the user query says otherwise.
 
 Source document is not present on this query directly, so use `search_source_document` tool to discover first-stage candidates.
 The query should be in natural language. (e.g. "What best describes the document?")
-The search tool returns candidate blocks, not final evidence. Use those candidates to decide which document/page to inspect next.
+The search tool returns candidate passages, not final evidence. Use those candidates to decide which document/page to inspect next.
 
 Once discovered, source document can be fetched using `fetch_source_document` tool.
 
@@ -57,8 +69,15 @@ Once discovered, source document can be fetched using `fetch_source_document` to
   * Match the tone (말투) of the target block. For instance, do not modify "-음." into "-입니다." or vise versa.
 * The goal is to fill the same amount of 'real estate' on each block. Use the target as a template for length, but don't feel obligated to hit an exact line count if the flow is better slightly shorter or longer.
 * Match the logical progression and rhetorical purpose of the target document. Keep the argument structure (e.g., Claim -> Evidence -> Summary) of the target.
+* Use the Target Passage Plan, when provided, as the unit for planning evidence and writing.
+* Output divs are fixed-position slots. For multi-block passages, distribute text across the consecutive output blocks so each paragraph_or_meta block is visibly filled according to its target_text_chars/fill_requirement hint.
+* Do not create artificial vertical gaps inside a block. Avoid empty paragraphs, repeated <br>, margin-top/padding-top, fixed heights, or flex/space-between layouts.
+* Do not use target_excluded_blocks for source retrieval queries. They are still output blocks that may need to be emptied, rewritten, or kept for the new document.
+* Do not blindly preserve stale target template text in excluded blocks.
 * Because both source and target are processed with OCR, it may contain typos or inconsistent line breaks. Try to mitigate them.
 * Understand that *contents* of the target document has nothing to do with what needs to be written. They are solely for style reference.
+* If an API Fact Sheet Context is provided, use only its resolved or derived_from_label values for matching target table labels.
+  Do not invent values for missing or manual_required API facts.
 
 ## Tools
 When using search tool, use natural language to query. For instance, "What is lorem ipsum?" is better than "loerm ipsum origin root description".
@@ -128,9 +147,40 @@ table {{
 
 # target-page-1-block-1
 REGEX_DIV_ID = re.compile(r"^(?:target-|output-)?page-([0-9]+)-block-([0-9]+)$")
+REGEX_TARGET_PAGE_ID = re.compile(r"^target-page-([0-9]+)$")
+REGEX_TARGET_DIV_ID = re.compile(r"^target-page-([0-9]+)-block-([0-9]+)$")
 REGEX_DOCUMENT_BLOCK = re.compile(r"<document\b[^>]*>.*?</document>", re.IGNORECASE | re.DOTALL)
 REGEX_PAGE_BLOCK = re.compile(r"<page\b[^>]*>.*?</page>", re.IGNORECASE | re.DOTALL)
 REGEX_JSON_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.IGNORECASE | re.DOTALL)
+DISALLOWED_RENDER_STYLE_PROPERTIES = {
+    "align-content",
+    "align-items",
+    "bottom",
+    "display",
+    "flex",
+    "flex-direction",
+    "flex-flow",
+    "flex-wrap",
+    "gap",
+    "height",
+    "justify-content",
+    "left",
+    "margin",
+    "margin-bottom",
+    "margin-left",
+    "margin-right",
+    "margin-top",
+    "max-height",
+    "min-height",
+    "padding",
+    "padding-bottom",
+    "padding-left",
+    "padding-right",
+    "padding-top",
+    "position",
+    "right",
+    "top",
+}
 
 PROMPT_ANALYZE_TRACE = """
 You have finished collecting evidence and are about to write the final document.
@@ -159,6 +209,8 @@ Available source documents:
 PROMPT_FINAL_DOCUMENT = (
     "You have finished tool use. Now output only the final document as a single "
     '<document id="output">...</document> block. '
+    "Every generated page id must use output-page-x, and every generated div id must use output-page-x-block-y. "
+    "Do not reuse target-page-* ids in the final document. "
     "Do not call more tools. Do not add explanations, markdown fences, "
     "or any text before or after the document."
 )
@@ -167,6 +219,8 @@ PROMPT_FINAL_DOCUMENT_RETRY = (
     "Your previous reply did not contain a valid <document>...</document> block. "
     'Output only the final document as a single <document id="output">...</document> block. '
     'The response must start with <document id="output"> and end with </document>. '
+    "Every generated page id must use output-page-x, and every generated div id must use output-page-x-block-y. "
+    "Do not reuse target-page-* ids in the final document. "
     "If you currently have only <page> blocks, wrap them in the required <document> block yourself. "
     "Do not call more tools. Do not add explanations, markdown fences, or any extra text."
 )
@@ -210,11 +264,275 @@ def extract_document_block(text: str) -> str | None:
     return match.group(0)
 
 
+def normalize_generated_block_html(block_html: str) -> str:
+    soup = BeautifulSoup(f"<root>{block_html}</root>", "lxml")
+    root = soup.find("root")
+    if root is None:
+        return block_html
+
+    for tag in list(root.find_all(True)):
+        if tag.name == "p" and not tag.get_text(strip=True) and tag.find(["img", "table"]) is None:
+            tag.decompose()
+            continue
+
+        style = tag.get("style")
+        if isinstance(style, str):
+            kept: list[str] = []
+            for declaration in style.split(";"):
+                if ":" not in declaration:
+                    continue
+                name, value = declaration.split(":", 1)
+                prop = name.strip().lower()
+                if prop in DISALLOWED_RENDER_STYLE_PROPERTIES:
+                    continue
+                kept.append(f"{prop}: {value.strip()}")
+            if kept:
+                tag["style"] = "; ".join(kept)
+            else:
+                del tag["style"]
+
+    return "".join(str(child) for child in root.contents)
+
+
+async def _load_document_page_images(ctx: WriteContext, doc_id: int) -> list[Image.Image]:
+    async with ctx.pipeline_ctx.with_db() as db:
+        file_entities = await load_document_image_all(db, doc_id)
+        file_ids = [x.file_id for x in file_entities]
+
+    def load_images() -> list[Image.Image]:
+        images: list[Image.Image] = []
+        for file_id in file_ids:
+            with Image.open(get_file_path(file_id)) as image:
+                images.append(image.copy())
+        return images
+
+    return await asyncio.to_thread(load_images)
+
+
+async def _write_passage_visual_debug(
+    ctx: WriteContext,
+    *,
+    target_doc_info: dict[str, Any],
+    source_doc_infos: Sequence[dict[str, Any]],
+    target_semantic_artifact: SemanticArtifact,
+    source_semantic_artifacts: Sequence[SemanticArtifact],
+    target_page_images: Sequence[Image.Image],
+    source_page_images_by_doc_id: dict[int, Sequence[Image.Image]],
+) -> None:
+    if ctx.tracer is None:
+        return
+
+    source_info_by_doc_id = {
+        int(info["doc_id"]): info
+        for info in source_doc_infos
+        if isinstance(info, dict) and info.get("doc_id") is not None
+    }
+
+    documents: list[PassageVisualDocument] = [
+        PassageVisualDocument(
+            role="target",
+            doc_id=ctx.target_doc_id,
+            display_name=str(target_doc_info.get("display_name") or ctx.target_doc_id),
+            semantic_artifact=target_semantic_artifact,
+            page_images=target_page_images,
+        )
+    ]
+
+    for doc_id, semantic_artifact in zip(ctx.source_doc_ids, source_semantic_artifacts):
+        info = source_info_by_doc_id.get(int(doc_id), {})
+        documents.append(
+            PassageVisualDocument(
+                role="source",
+                doc_id=int(doc_id),
+                display_name=str(info.get("display_name") or doc_id),
+                semantic_artifact=semantic_artifact,
+                page_images=source_page_images_by_doc_id.get(int(doc_id), []),
+            )
+        )
+
+    try:
+        paths = await asyncio.to_thread(write_passage_visual_report, ctx.tracer.root, documents)
+    except Exception as exc:
+        await ctx.append_trace(
+            {
+                "type": "passage_visual_report_failed",
+                "component": "semantic_debug",
+                "error_type": type(exc).__name__,
+                "error": str(exc),
+            }
+        )
+        return
+
+    ctx.tracer.update_summary(passage_visual_report=paths[0] if paths else None)
+    await ctx.append_trace(
+        {
+            "type": "passage_visual_report_created",
+            "component": "semantic_debug",
+            "paths": paths,
+        }
+    )
+
+
+def normalize_output_document_ids(document_html: str) -> tuple[str, dict[str, int]]:
+    """Normalize model output ids from target-page-* to output-page-*.
+
+    The target document uses target-page-* ids as a template reference, but the
+    generated document must expose output-page-* ids so validation/debug tools
+    can reliably distinguish output blocks from template blocks.
+    """
+    soup = BeautifulSoup(document_html, "lxml")
+    document = soup.find("document")
+    if document is None:
+        return document_html, {"page_id_rewrite_count": 0, "block_id_rewrite_count": 0}
+
+    page_rewrites = 0
+    block_rewrites = 0
+    for page in document.find_all("page"):
+        page_id = str(page.get("id") or "")
+        page_match = REGEX_TARGET_PAGE_ID.match(page_id)
+        if page_match is not None:
+            page["id"] = f"output-page-{page_match.group(1)}"
+            page_rewrites += 1
+
+    for block in document.find_all("div"):
+        block_id = str(block.get("id") or "")
+        block_match = REGEX_TARGET_DIV_ID.match(block_id)
+        if block_match is not None:
+            block["id"] = f"output-page-{block_match.group(1)}-block-{block_match.group(2)}"
+            block_rewrites += 1
+
+    return str(document), {
+        "page_id_rewrite_count": page_rewrites,
+        "block_id_rewrite_count": block_rewrites,
+    }
+
+
 def response_to_jsonable(response: Any) -> Any:
     try:
         return json.loads(response.model_dump_json())
     except Exception:
         return {"output_text": getattr(response, "output_text", "")}
+
+
+def _response_item_get(item: Any, key: str, default: Any = None) -> Any:
+    if isinstance(item, dict):
+        return item.get(key, default)
+    return getattr(item, key, default)
+
+
+def _coerce_tool_arguments(arguments: Any) -> str:
+    if isinstance(arguments, str):
+        return arguments
+    if arguments is None:
+        return "{}"
+    try:
+        return json.dumps(arguments, ensure_ascii=False)
+    except TypeError:
+        return str(arguments)
+
+
+def _extract_response_message_text(item: Any) -> str:
+    parts: list[str] = []
+    content = _response_item_get(item, "content", None)
+    if isinstance(content, list):
+        for content_item in content:
+            content_type = _response_item_get(content_item, "type", "")
+            text = _response_item_get(content_item, "text", None)
+            if content_type in {"output_text", "input_text", "text"} and isinstance(text, str):
+                parts.append(text)
+    elif isinstance(content, str):
+        parts.append(content)
+
+    return "".join(parts)
+
+
+def sanitize_response_output_for_input(response: Any) -> list[dict[str, Any]]:
+    """Convert response output items into minimal valid input history items.
+
+    Some Responses-compatible providers return response-only fields such as
+    ``namespace=None``, ``status``, ``phase``, ``logprobs``, or ``annotations``.
+    Passing those objects back verbatim can make the next request invalid, so the
+    tool loop keeps only the fields accepted as subsequent input.
+    """
+
+    sanitized: list[dict[str, Any]] = []
+    output = _response_item_get(response, "output", [])
+    if not isinstance(output, list):
+        return sanitized
+
+    for item in output:
+        item_type = _response_item_get(item, "type", "")
+        if item_type == "message":
+            text = _extract_response_message_text(item)
+            if text.strip():
+                role = _response_item_get(item, "role", "assistant") or "assistant"
+                if role not in {"assistant", "user", "system", "developer"}:
+                    role = "assistant"
+                sanitized.append({"role": role, "content": text})
+            continue
+
+        if item_type == "function_call":
+            name = _response_item_get(item, "name", None)
+            call_id = _response_item_get(item, "call_id", None)
+            if isinstance(name, str) and isinstance(call_id, str):
+                sanitized.append(
+                    {
+                        "type": "function_call",
+                        "name": name,
+                        "call_id": call_id,
+                        "arguments": _coerce_tool_arguments(_response_item_get(item, "arguments", None)),
+                    }
+                )
+
+    return sanitized
+
+
+def sanitize_response_input_history(input_items: Sequence[Any]) -> list[Any]:
+    sanitized: list[Any] = []
+    for item in input_items:
+        if not isinstance(item, dict):
+            sanitized.append(item)
+            continue
+
+        item_type = item.get("type")
+        if item_type == "message":
+            text = _extract_response_message_text(item)
+            role = item.get("role") or "assistant"
+            if role not in {"assistant", "user", "system", "developer"}:
+                role = "assistant"
+            sanitized.append({"role": role, "content": text})
+            continue
+
+        if item_type == "function_call":
+            name = item.get("name")
+            call_id = item.get("call_id")
+            if isinstance(name, str) and isinstance(call_id, str):
+                sanitized.append(
+                    {
+                        "type": "function_call",
+                        "name": name,
+                        "call_id": call_id,
+                        "arguments": _coerce_tool_arguments(item.get("arguments")),
+                    }
+                )
+            continue
+
+        if item_type == "function_call_output":
+            output = item.get("output", "")
+            if not isinstance(output, str):
+                output = json.dumps(output, ensure_ascii=False)
+            sanitized.append(
+                {
+                    "type": "function_call_output",
+                    "call_id": item.get("call_id"),
+                    "output": output,
+                }
+            )
+            continue
+
+        sanitized.append(item)
+
+    return sanitized
 
 
 def extract_response_text(response: Any) -> str:
@@ -436,6 +754,8 @@ async def request_final_document(
     client: AsyncOpenAI,
     input_items: ResponseInputParam,
     *,
+    source_evidence_text: str = "",
+    analysis: dict[str, Any] | None = None,
     component: str,
 ) -> str:
     final_input: list[Any] = list(input_items)
@@ -444,6 +764,7 @@ async def request_final_document(
 
     for attempt in range(1, 6):
         await ctx.append_trace({"type": "final_document_requested", "component": component, "attempt": attempt})
+        final_input = sanitize_response_input_history(final_input)
         final_input.append(
             {
                 "role": "user",
@@ -464,20 +785,76 @@ async def request_final_document(
 
         output_text = extract_response_text(response)
         last_output_text = output_text
-        ctx.trace_file("output/final_document_response.html", output_text)
-        await ctx.append_log("write_output", file=output_text)
 
         extracted_document = extract_document_block(output_text)
         if extracted_document is not None:
+            ctx.trace_file("output/final_document_response_model_raw.html", extracted_document)
+            normalized_document, normalization_summary = normalize_output_document_ids(extracted_document)
+            if normalization_summary["page_id_rewrite_count"] or normalization_summary["block_id_rewrite_count"]:
+                await ctx.append_trace(
+                    {
+                        "type": "final_document_ids_normalized",
+                        "component": component,
+                        **normalization_summary,
+                    }
+                )
+            ctx.trace_file("output/final_document_response_raw.html", normalized_document)
+            if env_flag_enabled("NUMBER_GUARD_ENABLED", True):
+                sanitized_document, uncertainty_details, number_guard_summary = sanitize_unsupported_numbers(
+                    normalized_document,
+                    source_evidence_text,
+                )
+            else:
+                sanitized_document = normalized_document
+                uncertainty_details = []
+                number_guard_summary = {
+                    "source_number_count": 0,
+                    "source_supported_number_count": 0,
+                    "source_number_alias_count": 0,
+                    "checked_item_count": 0,
+                    "blocked_item_count": 0,
+                    "unsupported_number_count": 0,
+                    "skipped": True,
+                    "reason": "NUMBER_GUARD_ENABLED is false",
+                }
+
+            if analysis is not None:
+                existing_details = analysis.get("uncertainty_details")
+                if not isinstance(existing_details, list):
+                    existing_details = []
+                analysis["uncertainty_details"] = [*existing_details, *uncertainty_details]
+                ctx.trace_file("output/generation_notes.json", analysis)
+
+            for detail in uncertainty_details:
+                await ctx.append_trace(
+                    {
+                        "type": "unsupported_number_blocked",
+                        "component": component,
+                        **detail,
+                    }
+                )
+            await ctx.append_trace(
+                {
+                    "type": "unsupported_number_validation_completed",
+                    "component": component,
+                    **number_guard_summary,
+                }
+            )
+            ctx.trace_file(
+                "output/number_guard_summary.json",
+                build_number_guard_report(number_guard_summary, uncertainty_details),
+            )
+            ctx.trace_file("output/final_document_response.html", sanitized_document)
+            await ctx.append_log("write_output", file=sanitized_document)
             await ctx.append_trace(
                 {
                     "type": "final_document_saved",
                     "component": component,
                     "attempt": attempt,
-                    "chars": len(extracted_document),
+                    "chars": len(sanitized_document),
                 }
             )
-            return extracted_document
+            return sanitized_document
 
         await ctx.append_trace(
             {
@@ -487,7 +864,7 @@ async def request_final_document(
                 "preview": output_text[:500],
             }
         )
-        final_input += response.output
+        final_input += sanitize_response_output_for_input(response)
         prompt_text = PROMPT_FINAL_DOCUMENT_RETRY
 
     await ctx.append_log("write_output", file=last_output_text)
@@ -503,8 +880,10 @@ async def write_document(
     target_doc: OCRArtifact,
     *,
     semantic_artifacts: Sequence[SemanticArtifact | None] | None = None,
+    target_semantic_artifact: SemanticArtifact | None = None,
     source_doc_infos: Sequence[dict[str, Any]] | None = None,
     component: str,
+    api_fact_context: str | None = None,
 ) -> str:
     """LLM과 도구 호출 루프를 돌며 최종 문서 블록을 생성한다."""
     imagine_prompt = PROMPT_WRITE.strip().format(
@@ -515,15 +894,15 @@ async def write_document(
     await ctx.append_log("imagine_prompt", file=imagine_prompt)
 
     # 모델이 사용할 수 있는 도구는 "원문 검색"과 "특정 페이지 조회" 두 종류다.
-    tools: list[Any] = [
-        ToolFetchSourceDocument(src_docs, ctx=ctx, source_doc_infos=source_doc_infos),
-        ToolSearchSourceDocument(
-            src_docs,
-            client=client,
-            ctx=ctx,
-            semantic_artifacts=semantic_artifacts,
-        ),
-    ]
+    fetch_tool = ToolFetchSourceDocument(src_docs, ctx=ctx, source_doc_infos=source_doc_infos)
+    search_tool = ToolSearchSourceDocument(
+        src_docs,
+        client=client,
+        ctx=ctx,
+        semantic_artifacts=semantic_artifacts,
+        source_doc_infos=source_doc_infos,
+    )
+    tools: list[Any] = [fetch_tool, search_tool]
 
     fulfiled_tool_calls: set[str] = set()
 
@@ -535,10 +914,51 @@ async def write_document(
             ],
         }
     ]
+    if target_semantic_artifact is not None:
+        target_passage_context = build_target_passage_prompt_context(target_semantic_artifact)
+        if target_passage_context.strip():
+            ctx.trace_file("output/target_passage_plan_context.txt", target_passage_context)
+            input.append(
+                {
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": target_passage_context}],
+                }
+            )
+    if api_fact_context and api_fact_context.strip():
+        ctx.trace_file("output/api_fact_context.txt", api_fact_context)
+        input.append(
+            {
+                "role": "user",
+                "content": [{"type": "input_text", "text": api_fact_context}],
+            }
+        )
+    table_retrieval_report = await run_table_retrieval_preflight(
+        ctx=ctx,
+        query=query,
+        target_doc=target_doc,
+        src_docs=src_docs,
+        search_tool=search_tool,
+        source_doc_infos=source_doc_infos,
+        component=component,
+    )
+    ctx.trace_file(
+        "output/table_retrieval_summary.json",
+        {key: value for key, value in table_retrieval_report.items() if key != "context_text"},
+    )
+    table_retrieval_context = table_retrieval_report.get("context_text")
+    if isinstance(table_retrieval_context, str) and table_retrieval_context.strip():
+        ctx.trace_file("output/table_retrieval_context.txt", table_retrieval_context)
+        input.append(
+            {
+                "role": "user",
+                "content": [{"type": "input_text", "text": table_retrieval_context}],
+            }
+        )
     loop_idx = 0
 
     while True:
         loop_idx += 1
+        input = sanitize_response_input_history(input)
         ctx.trace_file(f"llm/tool_loop_request_{loop_idx:03d}.json", input)
         await ctx.append_log("llm_api_response", json.dumps(input, ensure_ascii=False, indent=2))
 
@@ -560,7 +980,7 @@ async def write_document(
             except Exception:
                 pass
 
-        input += response.model_dump(mode="python")["output"]
+        input += sanitize_response_output_for_input(response)
 
         tool_calls = [
             item for item in response.output if item.type == "function_call" and item.call_id not in fulfiled_tool_calls
@@ -616,17 +1036,23 @@ async def write_document(
                 }
             )
 
-    await maybe_generate_analysis(
+    analysis = await maybe_generate_analysis(
         ctx,
         client,
         input,
         query,
         component=component,
     )
+    if analysis is not None and table_retrieval_report.get("table_coverage"):
+        analysis["table_coverage"] = table_retrieval_report["table_coverage"]
+        ctx.trace_file("output/generation_notes.json", analysis)
+    source_evidence_text = extract_source_evidence_text(input)
     final_document_text = await request_final_document(
         ctx,
         client,
         input,
+        source_evidence_text=source_evidence_text,
+        analysis=analysis,
         component=component,
     )
 
@@ -730,19 +1156,39 @@ async def create_document(
         target_doc_parsed: OCRArtifact = await get_or_build_artifact(
             ctx.pipeline_ctx.engine, ctx.target_doc_id, OCRArtifactPipeline
         )
+        target_sem_artifact: SemanticArtifact = await get_or_build_artifact(
+            ctx.pipeline_ctx.engine, ctx.target_doc_id, SemanticArtifactPipeline
+        )
         target_doc_style: StyleArtifact = await get_or_build_artifact(
             ctx.pipeline_ctx.engine, ctx.target_doc_id, StyleArtifactPipeline
         )
 
-    async with ctx.pipeline_ctx.with_db() as db:
-        file_entities = await load_document_image_all(db, ctx.target_doc_id)
-        file_ids = [x.file_id for x in file_entities]
+    source_doc_images_by_doc_id: dict[int, list[Image.Image]] = {}
+    for src_doc_id in ctx.source_doc_ids:
+        source_doc_images_by_doc_id[int(src_doc_id)] = await _load_document_page_images(ctx, int(src_doc_id))
+    target_doc_images = await _load_document_page_images(ctx, ctx.target_doc_id)
 
-    target_doc_images = await asyncio.to_thread(lambda: [Image.open(get_file_path(x)) for x in file_ids])
+    await _write_passage_visual_debug(
+        ctx,
+        target_doc_info=target_doc_info,
+        source_doc_infos=source_doc_infos,
+        target_semantic_artifact=target_sem_artifact,
+        source_semantic_artifacts=src_sem_artifacts,
+        target_page_images=target_doc_images,
+        source_page_images_by_doc_id=source_doc_images_by_doc_id,
+    )
 
     # LLM에게 문서를 작성시킴
     # 문서 생성 자체는 Responses API를 쓰는 LLM 호출 루프에서 처리한다.
     client = AsyncOpenAI(base_url=os.environ["OPENAI_BASE_URL"], api_key=os.environ["OPENAI_API_KEY"])
+
+    async with ctx.trace_step("api_facts", "api_fact_pipeline", {"target_doc": target_doc_info}):
+        _api_fact_sheet, api_fact_context = await run_api_fact_pipeline(
+            ctx=ctx,
+            target_doc=target_doc_parsed,
+            query=query,
+            client=client,
+        )
 
     async with ctx.trace_step("llm", "llm_tool_loop", {"target_doc": target_doc_info, "source_docs": source_doc_infos}):
         imagine = await write_document(
@@ -752,7 +1198,9 @@ async def create_document(
             src_docs_parsed,
             target_doc_parsed,
             semantic_artifacts=src_sem_artifacts,
+            target_semantic_artifact=target_sem_artifact,
             source_doc_infos=source_doc_infos,
+            api_fact_context=api_fact_context,
             component="create_document",
         )
 
@@ -782,7 +1230,7 @@ async def create_document(
                 # texts[block_page][block_idx] = "[이미지]"
                 continue
 
-            htmls[block_page][block_idx] = block.decode_contents()
+            htmls[block_page][block_idx] = normalize_generated_block_html(block.decode_contents())
 
     await ctx.append_trace(
         {

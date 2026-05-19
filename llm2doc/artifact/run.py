@@ -175,10 +175,6 @@ async def build_artifact(engine: AsyncEngine, doc_ids: Sequence[int]):
             thread_pool=exe,
         )
 
-        async with pipeline_ctx.with_db() as db:
-            for doc_id in doc_ids:
-                await _update_log_status(db, doc_id, DocumentStatus.PROCESSING, "Starting artifact build...")
-
         existing_artifacts: list[set[str]] = []
         artifacts: list[dict[str, BaseModel]] = []
         file_paths: list[list[str]] = []
@@ -198,6 +194,17 @@ async def build_artifact(engine: AsyncEngine, doc_ids: Sequence[int]):
                     if loaded is not None:
                         artifacts[i][pipeline.ARTIFACT_NAME] = loaded
                         existing_artifacts[i].add(pipeline.ARTIFACT_NAME)
+
+        required_artifacts = {pipeline.ARTIFACT_NAME for pipeline in PIPELINES}
+        docs_missing_artifacts = [
+            doc_id
+            for doc_id, existing in zip(doc_ids, existing_artifacts)
+            if not required_artifacts.issubset(existing)
+        ]
+
+        async with pipeline_ctx.with_db() as db:
+            for doc_id in docs_missing_artifacts:
+                await _update_log_status(db, doc_id, DocumentStatus.PROCESSING, "Starting artifact build...")
 
         build_errors: list[BaseException] = []
 

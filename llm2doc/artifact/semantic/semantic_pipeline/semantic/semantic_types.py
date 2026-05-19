@@ -99,4 +99,6 @@ class SemanticRunSummary:
     avg_role_confidence: float
     fallback_reasons: Dict[str, int]
     applied_source_counts: Dict[str, int]
+    passage_count: int = 0
+    excluded_block_count: int = 0
     trace: List[RoleTraceEntry] = field(default_factory=list)
