@@ -21,8 +21,6 @@ from llm2doc.repository.chat import (
     create_chat,
     delete_chat,
     list_chat,
-    load_chat_hwp,
-    load_chat_pdf,
     load_chat_message_all,
     load_rendered_document,
 )
@@ -70,10 +68,6 @@ class ChatListEntry(BaseModel):
     chat_id: int
     display_name: str
     has_render: bool
-    has_hwp: bool
-    has_pdf: bool
-    hwp_file_id: UUID | None
-    pdf_file_id: UUID | None
 
 
 class ChatListResponse(BaseModel):
@@ -91,10 +85,6 @@ class ChatMessageEntry(BaseModel):
 class ChatDetailResponse(BaseModel):
     display_name: str
     has_render: bool
-    has_hwp: bool
-    has_pdf: bool
-    hwp_file_id: UUID | None
-    pdf_file_id: UUID | None
     progress: float | None
     target_doc: int
     source_docs: list[int]
@@ -191,10 +181,6 @@ async def get_chat_list(db: WithDB):
                 chat_id=now.chat_id,
                 display_name=now.display_name,
                 has_render=now.rendered_file_id is not None,
-                has_hwp=now.hwp_file_id is not None,
-                has_pdf=now.pdf_file_id is not None,
-                hwp_file_id=now.hwp_file_id,
-                pdf_file_id=now.pdf_file_id,
             )
         )
 
@@ -239,10 +225,6 @@ async def get_chat_detail(db: WithDB, chat_id: int):
     return ChatDetailResponse(
         display_name=chat.display_name,
         has_render=chat.rendered_file_id is not None,
-        has_hwp=chat.hwp_file_id is not None,
-        has_pdf=chat.pdf_file_id is not None,
-        hwp_file_id=chat.hwp_file_id,
-        pdf_file_id=chat.pdf_file_id,
         progress=None,
         target_doc=chat.target_doc_id,
         source_docs=[x.doc_id for x in source_docs],
@@ -269,28 +251,3 @@ async def get_chat_rendered_document(db: WithDB, chat_id: int):
     file_path = get_file_path(file_id)
 
     return FileResponse(file_path, media_type="text/json")
-
-
-@router.get("/{chat_id}/hwp")
-async def get_chat_hwp(db: WithDB, chat_id: int):
-    file_id = await load_chat_hwp(db, chat_id)
-    if file_id is None:
-        raise HTTPException(404, "hwp not ready")
-
-    file_path = get_file_path(file_id)
-    return FileResponse(file_path, media_type="application/x-hwp", filename=f"chat-{chat_id}.hwp")
-
-
-@router.get("/{chat_id}/pdf")
-async def get_chat_pdf(db: WithDB, chat_id: int):
-    file_id = await load_chat_pdf(db, chat_id)
-    if file_id is None:
-        raise HTTPException(404, "pdf not ready")
-
-    file_path = get_file_path(file_id)
-    return FileResponse(
-        file_path,
-        media_type="application/pdf",
-        content_disposition_type="inline",
-        filename=f"chat-{chat_id}.pdf",
-    )

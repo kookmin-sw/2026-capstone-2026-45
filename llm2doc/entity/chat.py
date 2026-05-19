@@ -21,12 +21,6 @@ class Chat(Base):
     rendered_file_id: Mapped[Optional[UUID]] = mapped_column(
         ForeignKey("file.file_id", onupdate="CASCADE"), nullable=True
     )
-    hwp_file_id: Mapped[Optional[UUID]] = mapped_column(
-        ForeignKey("file.file_id", onupdate="CASCADE"), nullable=True
-    )
-    pdf_file_id: Mapped[Optional[UUID]] = mapped_column(
-        ForeignKey("file.file_id", onupdate="CASCADE"), nullable=True
-    )
 
     target_doc: Mapped["Document"] = relationship("Document", lazy="raise_on_sql")
     source_docs: WriteOnlyMapped["ChatSource"] = relationship(
@@ -37,9 +31,7 @@ class Chat(Base):
         passive_deletes=True,
         order_by=ChatSource.doc_id,
     )
-    rendered_file: Mapped[Optional["File"]] = relationship("File", lazy="raise_on_sql", foreign_keys=[rendered_file_id])
-    hwp_file: Mapped[Optional["File"]] = relationship("File", lazy="raise_on_sql", foreign_keys=[hwp_file_id])
-    pdf_file: Mapped[Optional["File"]] = relationship("File", lazy="raise_on_sql", foreign_keys=[pdf_file_id])
+    rendered_file: Mapped["File"] = relationship("File", lazy="raise_on_sql")
     messages: WriteOnlyMapped["Message"] = relationship(
         "Message",
         lazy="write_only",

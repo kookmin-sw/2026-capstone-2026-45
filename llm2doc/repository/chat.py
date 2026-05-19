@@ -1,6 +1,5 @@
 from io import IOBase
 from typing import Iterable
-from uuid import UUID
 from beartype import beartype
 from fastapi import HTTPException
 from sqlalchemy import select, update, delete
@@ -74,16 +73,6 @@ async def save_rendered_document(db: AsyncSession, chat_id: int, data: str):
     await db.execute(stmt)
 
 
-async def save_chat_artifacts(db: AsyncSession, chat_id: int, hwp_file_id: UUID, pdf_file_id: UUID):
-    stmt = (
-        update(Chat)
-        .where(Chat.chat_id == chat_id)
-        .values(hwp_file_id=hwp_file_id, pdf_file_id=pdf_file_id)
-    )
-
-    await db.execute(stmt)
-
-
 async def load_rendered_document(db: AsyncSession, chat_id: int):
     try:
         result = await db.get_one(Chat, chat_id)
@@ -93,24 +82,6 @@ async def load_rendered_document(db: AsyncSession, chat_id: int):
     return result.rendered_file_id
 
 
-async def load_chat_hwp(db: AsyncSession, chat_id: int):
-    try:
-        result = await db.get_one(Chat, chat_id)
-    except NoResultFound:
-        raise HTTPException(404, "no chat found")
-
-    return result.hwp_file_id
-
-
-async def load_chat_pdf(db: AsyncSession, chat_id: int):
-    try:
-        result = await db.get_one(Chat, chat_id)
-    except NoResultFound:
-        raise HTTPException(404, "no chat found")
-
-    return result.pdf_file_id
-
-
 async def delete_chat(db: AsyncSession, chat_id: int):
     chat = await db.get(Chat, chat_id)
     if chat is None:
@@ -118,14 +89,6 @@ async def delete_chat(db: AsyncSession, chat_id: int):
 
     if chat.rendered_file_id is not None:
         stmt = delete(File).where(File.file_id == chat.rendered_file_id)
-        await db.execute(stmt)
-
-    if chat.hwp_file_id is not None:
-        stmt = delete(File).where(File.file_id == chat.hwp_file_id)
-        await db.execute(stmt)
-
-    if chat.pdf_file_id is not None:
-        stmt = delete(File).where(File.file_id == chat.pdf_file_id)
         await db.execute(stmt)
 
     await db.delete(chat)

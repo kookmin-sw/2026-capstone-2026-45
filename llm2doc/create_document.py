@@ -26,7 +26,6 @@ from llm2doc.passage_plan import build_target_passage_prompt_context
 from llm2doc.passage_visual_report import PassageVisualDocument, write_passage_visual_report
 from llm2doc.render_image import render_document, render_page, RenderedPage
 from llm2doc.table_retrieval import run_table_retrieval_preflight
-from llm2doc.template_data import generate_template1_data_from_document
 from llm2doc.tool_fetch_source_document import ToolFetchSourceDocument
 from llm2doc.tool_search_source_document import ToolSearchSourceDocument
 from llm2doc.repository.document import load_document, load_document_image_all
@@ -1266,49 +1265,6 @@ async def create_document(
 
     async with ctx.pipeline_ctx.with_db() as db:
         await save_rendered_document(db, ctx.chat_id, rendered_doc.model_dump_json())
-
-    hwp_export_started = time.perf_counter()
-    await ctx.append_trace(
-        {
-            "type": "hwp_export_started",
-            "component": "hwp_export",
-            "template_id": 1,
-            "target_doc": target_doc_info,
-        }
-    )
-    try:
-        template_data = await generate_template1_data_from_document(
-            client=client,
-            query=query,
-            final_document=imagine,
-            api_fact_context=api_fact_context,
-        )
-        ctx.trace_file("output/template1_data.json", template_data.model_dump(mode="json"))
-
-        from llm2doc.hwp_export import export_hwp_and_pdf
-
-        hwp_file_id, pdf_file_id = await export_hwp_and_pdf(ctx, 1, template_data)
-        await ctx.append_trace(
-            {
-                "type": "hwp_export_completed",
-                "component": "hwp_export",
-                "template_id": 1,
-                "hwp_file_id": str(hwp_file_id),
-                "pdf_file_id": str(pdf_file_id),
-                "duration_ms": (time.perf_counter() - hwp_export_started) * 1000,
-            }
-        )
-    except Exception as exc:
-        await ctx.append_trace(
-            {
-                "type": "hwp_export_failed",
-                "component": "hwp_export",
-                "template_id": 1,
-                "error_type": type(exc).__name__,
-                "error": str(exc),
-                "duration_ms": (time.perf_counter() - hwp_export_started) * 1000,
-            }
-        )
 
     total_duration_ms = (time.perf_counter() - run_started) * 1000
     if ctx.tracer is not None:
