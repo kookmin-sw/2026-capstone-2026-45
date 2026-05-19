@@ -19,15 +19,7 @@ from llm2doc.dependency import WithDB, WithThreadPool
 from llm2doc.entity import DocumentStatus, File as FileRow, Document, DocumentImage
 from llm2doc.dto.document import DocumentListEntry
 from llm2doc.repository.artifact import clear_artifacts
-from llm2doc.repository.document import (
-    list_all_documents,
-    load_document,
-    load_document_image,
-    rename_document,
-    delete_document,
-    append_document_log,
-)
-from llm2doc.repository.file import get_file_path
+from llm2doc.repository.document import list_all_documents, load_document, load_document_image
 
 
 router = APIRouter(prefix="/documents")
@@ -35,10 +27,6 @@ router = APIRouter(prefix="/documents")
 
 class ListDocumentResponse(BaseModel):
     docs: list[DocumentListEntry]
-
-
-class RenameDocumentRequest(BaseModel):
-    display_name: str
 
 
 @router.get("")
@@ -52,21 +40,7 @@ async def get_document_image(db: WithDB, doc_id: int, page: int):
     doc = await load_document(db, doc_id)
     file = await load_document_image(db, doc, page)
 
-    return FileResponse(get_file_path(file.file_id), media_type=file.mime_type)
-
-
-@router.put("/{doc_id}")
-async def rename_document_route(db: WithDB, doc_id: int, body: RenameDocumentRequest):
-    async with db.begin():
-        await rename_document(db, doc_id, body.display_name)
-    return {}
-
-
-@router.delete("/{doc_id}")
-async def delete_document_route(db: WithDB, doc_id: int):
-    async with db.begin():
-        await delete_document(db, doc_id)
-    return {}
+    return FileResponse(f"file/{file.file_id}", media_type=file.mime_type)
 
 
 @router.post("")
@@ -97,30 +71,29 @@ async def create_document(file: Annotated[UploadFile, File()], db: WithDB):
     file_id = uuid.uuid4()
 
     def copy_file():
-        with open(get_file_path(file_id), "wb") as f:
+        os.makedirs("file", exist_ok=True)
+
+        with open(f"file/{file_id}", "wb") as f:
             shutil.copyfileobj(file.file, f)
 
     await asyncio.to_thread(copy_file)
 
-    async with db.begin():
-        file_row = FileRow(file_id=file_id, mime_type=mime_type, extension=file_ext)
-        doc = Document(display_name=file.filename, original_file=file_row)
-        db.add(doc)
+    file_row = FileRow(file_id=file_id, mime_type=mime_type)
+    doc = Document(display_name=file.filename, original_file=file_row)
+    db.add(doc)
+    await db.flush()
 
-        await db.flush()
-        doc_id = validate_type(await doc.awaitable_attrs.doc_id, int)
-
+    doc_id = validate_type(await doc.awaitable_attrs.doc_id, int)
     asyncio.create_task(create_document_worker(db.bind, doc_id, file_id, file_type, True))
 
-    return {"doc_id": doc_id}
+    return {"id": doc_id}
 
 
 @router.post("/{doc_id}/artifacts/rebuild")
 async def rebuild_artifact(doc_id: int, db: WithDB):
     from llm2doc.artifact.run import build_artifact
 
-    async with db.begin():
-        await clear_artifacts(db, doc_id, None)
+    await clear_artifacts(db, doc_id, None)
 
     engine = validate_type(db.bind, AsyncEngine)
     await build_artifact(engine, [doc_id])
@@ -138,7 +111,7 @@ async def create_document_worker(engine: Any, doc_id: int, file_id: uuid.UUID, f
 
                 # FIXME: Fake MIME type
                 for i, img_id in enumerate(img_ids):
-                    file = FileRow(file_id=img_id, mime_type="image/png", extension="png")
+                    file = FileRow(file_id=img_id, mime_type="image/png")
                     doc.images.add(DocumentImage(file=file, display_order=i + 1))
 
     async def update_log_status(status: DocumentStatus, log: str):
@@ -147,12 +120,12 @@ async def create_document_worker(engine: Any, doc_id: int, file_id: uuid.UUID, f
                 doc = await sess.get_one(Document, doc_id)
 
                 doc.process_status = status
-                await append_document_log(sess, doc_id, log.strip())
+                doc.process_log += f"{log}\n"
 
     def serialize_pdf():
         img_ids: list[uuid.UUID] = []
 
-        pdf_file = fitz.Document(get_file_path(file_id), filetype="pdf")
+        pdf_file = fitz.Document(f"file/{file_id}", filetype="pdf")
         for i in range(len(pdf_file)):
             page = pdf_file[i]
 
@@ -160,7 +133,7 @@ async def create_document_worker(engine: Any, doc_id: int, file_id: uuid.UUID, f
             img_ids.append(img_id)
 
             img = page.get_pixmap(dpi=300)
-            img.save(get_file_path(img_id), output="PNG")
+            img.save(f"file/{img_id}", output="PNG")
 
         return img_ids
 

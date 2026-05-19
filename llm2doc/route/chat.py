@@ -15,13 +15,16 @@ from llm2doc.debug_trace import GenerationTracer, read_chat_logs, resolve_chat_l
 from llm2doc.dependency import WithDB, WithThreadPool
 from llm2doc.entity import Chat
 from llm2doc.entity.message import MessageDepth
+from llm2doc.passage_visual_backfill import write_passage_visual_report_for_chat
 from llm2doc.repository.chat import (
     append_chat_message,
     create_chat,
     delete_chat,
     list_chat,
+    load_chat_hwp,
+    load_chat_pdf,
     load_chat_message_all,
-    rename_chat,
+    load_rendered_document,
 )
 from llm2doc.repository.document import check_document_exists, is_all_documents_completed
 from llm2doc.repository.file import get_file_path
@@ -58,7 +61,7 @@ async def _run_create_document(ctx: WriteContext, query: str):
 
 
 class CreateChatRequest(BaseModel):
-    template_id: int
+    target_doc: int
     source_docs: list[int]
     query: str
 
@@ -66,7 +69,11 @@ class CreateChatRequest(BaseModel):
 class ChatListEntry(BaseModel):
     chat_id: int
     display_name: str
-    is_completed: bool
+    has_render: bool
+    has_hwp: bool
+    has_pdf: bool
+    hwp_file_id: UUID | None
+    pdf_file_id: UUID | None
 
 
 class ChatListResponse(BaseModel):
@@ -83,34 +90,39 @@ class ChatMessageEntry(BaseModel):
 
 class ChatDetailResponse(BaseModel):
     display_name: str
-    is_completed: bool
+    has_render: bool
+    has_hwp: bool
+    has_pdf: bool
     hwp_file_id: UUID | None
     pdf_file_id: UUID | None
     progress: float | None
-    template_id: int
+    target_doc: int
     source_docs: list[int]
     messages: list[ChatMessageEntry]
 
 
-class RenameChatRequest(BaseModel):
-    display_name: str
+class DeleteChatResponse(BaseModel):
+    status: str
 
 
 @router.post("")
 async def create_chat_route(db: WithDB, thread_pool: WithThreadPool, body: CreateChatRequest):
+    all_exists = await check_document_exists(db, [body.target_doc, *body.source_docs])
+    if not all_exists:
+        raise HTTPException(404, "document not found")
+
+    all_ready = await is_all_documents_completed(db, [body.target_doc, *body.source_docs])
+    if not all_ready:
+        logging.warning(
+            "Creating chat with documents that are not marked completed; artifact build will run in background. "
+            "target_doc=%s source_docs=%s",
+            body.target_doc,
+            body.source_docs,
+        )
+
     display_name = body.query.strip()[:32].strip()
 
-    async with db.begin():
-        all_exists = await check_document_exists(db, body.source_docs)
-        if not all_exists:
-            raise HTTPException(404, "document not found")
-
-        all_ready = await is_all_documents_completed(db, body.source_docs)
-        if not all_ready:
-            raise HTTPException(400, "document not ready")
-
-        chat_id = await create_chat(db, display_name, template_id=body.template_id, source_docs=body.source_docs)
-
+    chat_id = await create_chat(db, display_name, target_doc=body.target_doc, source_docs=body.source_docs)
     tracer = GenerationTracer.for_chat(chat_id)
     tracer.update_summary(status="created", chat_id=chat_id, query=body.query)
 
@@ -122,7 +134,7 @@ async def create_chat_route(db: WithDB, thread_pool: WithThreadPool, body: Creat
     ctx = WriteContext(
         pipeline_ctx=pipeline_ctx,
         chat_id=chat_id,
-        template_id=body.template_id,
+        target_doc_id=body.target_doc,
         source_doc_ids=body.source_docs,
         tracer=tracer,
     )
@@ -146,8 +158,27 @@ async def get_chat_log_file(chat_id: int, path: str = Query(..., min_length=1)):
     except FileNotFoundError:
         raise HTTPException(404, "log file not found")
 
-    media_type = "application/json" if file_path.suffix == ".json" else "text/plain"
+    media_type_by_suffix = {
+        ".html": "text/html",
+        ".json": "application/json",
+        ".jsonl": "application/x-ndjson",
+        ".png": "image/png",
+    }
+    media_type = media_type_by_suffix.get(file_path.suffix.lower(), "text/plain")
     return FileResponse(file_path, media_type=media_type)
+
+
+@router.post("/{chat_id}/logs/passage-visual")
+async def create_chat_passage_visual_report(db: WithDB, chat_id: int):
+    engine = validate_type(db.bind, AsyncEngine)
+    try:
+        paths = await write_passage_visual_report_for_chat(engine, chat_id)
+    except ValueError as exc:
+        message = str(exc)
+        if "chat not found" in message:
+            raise HTTPException(404, message)
+        raise HTTPException(400, message)
+    return {"paths": paths}
 
 
 @router.get("")
@@ -159,7 +190,11 @@ async def get_chat_list(db: WithDB):
             ChatListEntry(
                 chat_id=now.chat_id,
                 display_name=now.display_name,
-                is_completed=now.hwp_file_id is not None,
+                has_render=now.rendered_file_id is not None,
+                has_hwp=now.hwp_file_id is not None,
+                has_pdf=now.pdf_file_id is not None,
+                hwp_file_id=now.hwp_file_id,
+                pdf_file_id=now.pdf_file_id,
             )
         )
 
@@ -203,69 +238,59 @@ async def get_chat_detail(db: WithDB, chat_id: int):
 
     return ChatDetailResponse(
         display_name=chat.display_name,
-        is_completed=chat.hwp_file_id is not None,
+        has_render=chat.rendered_file_id is not None,
+        has_hwp=chat.hwp_file_id is not None,
+        has_pdf=chat.pdf_file_id is not None,
         hwp_file_id=chat.hwp_file_id,
         pdf_file_id=chat.pdf_file_id,
         progress=None,
-        template_id=chat.template_id,
+        target_doc=chat.target_doc_id,
         source_docs=[x.doc_id for x in source_docs],
         messages=messages,
     )
 
 
-@router.delete("/{chat_id}")
+@router.delete("/{chat_id}", response_model=DeleteChatResponse)
 async def delete_chat_route(db: WithDB, chat_id: int):
-    async with db.begin():
-        try:
-            await delete_chat(db, chat_id)
-        except IntegrityError:
-            raise HTTPException(400, "Cannot delete chat because some associated files are still in use.")
+    try:
+        await delete_chat(db, chat_id)
+    except IntegrityError:
+        raise HTTPException(400, "Cannot delete chat because some associated files are still in use.")
 
-    return {}
+    return DeleteChatResponse(status="ok")
 
 
-@router.put("/{chat_id}")
-async def rename_chat_route(db: WithDB, chat_id: int, body: RenameChatRequest):
-    display_name = body.display_name.strip()
-    if not display_name:
-        raise HTTPException(400, "display name cannot be empty")
-    if len(display_name) > 64:
-        raise HTTPException(400, "display name too long")
+@router.get("/{chat_id}/render")
+async def get_chat_rendered_document(db: WithDB, chat_id: int):
+    file_id = await load_rendered_document(db, chat_id)
+    if file_id is None:
+        raise HTTPException(500, "document not yet ready")
 
-    async with db.begin():
-        await rename_chat(db, chat_id, display_name)
+    file_path = get_file_path(file_id)
 
-    return {}
+    return FileResponse(file_path, media_type="text/json")
 
 
 @router.get("/{chat_id}/hwp")
 async def get_chat_hwp(db: WithDB, chat_id: int):
-    try:
-        chat = await db.get_one(Chat, chat_id)
-    except NoResultFound:
-        raise HTTPException(404, "chat not found")
-
-    if chat.hwp_file_id is None:
+    file_id = await load_chat_hwp(db, chat_id)
+    if file_id is None:
         raise HTTPException(404, "hwp not ready")
 
-    file_path = get_file_path(chat.hwp_file_id)
-    return FileResponse(file_path, media_type="application/x-hwp", filename=f"{chat.display_name}.hwp")
+    file_path = get_file_path(file_id)
+    return FileResponse(file_path, media_type="application/x-hwp", filename=f"chat-{chat_id}.hwp")
 
 
 @router.get("/{chat_id}/pdf")
 async def get_chat_pdf(db: WithDB, chat_id: int):
-    try:
-        chat = await db.get_one(Chat, chat_id)
-    except NoResultFound:
-        raise HTTPException(404, "chat not found")
-
-    if chat.pdf_file_id is None:
+    file_id = await load_chat_pdf(db, chat_id)
+    if file_id is None:
         raise HTTPException(404, "pdf not ready")
 
-    file_path = get_file_path(chat.pdf_file_id)
+    file_path = get_file_path(file_id)
     return FileResponse(
         file_path,
         media_type="application/pdf",
         content_disposition_type="inline",
-        filename=f"{chat.display_name}.pdf",
+        filename=f"chat-{chat_id}.pdf",
     )

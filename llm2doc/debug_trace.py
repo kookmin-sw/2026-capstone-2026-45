@@ -9,7 +9,7 @@ from threading import Lock
 from typing import Any
 
 
-LOG_GROUPS = ("llm", "search", "retrieval", "output")
+LOG_GROUPS = ("llm", "search", "retrieval", "output", "passage_visual")
 
 
 def _utc_now() -> str:
@@ -25,7 +25,7 @@ def project_root() -> Path:
 
 
 def chat_log_root(chat_id: int) -> Path:
-    return project_root() / "file" / "runs" / f"chat_{chat_id}"
+    return project_root() / "debug_runs" / f"chat_{chat_id}"
 
 
 def _jsonable(value: Any) -> Any:

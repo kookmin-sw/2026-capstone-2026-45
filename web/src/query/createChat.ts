@@ -3,7 +3,7 @@ import { z } from "zod";
 import { axiosInstance, queryClient } from "#root/constant.ts";
 
 export const CreateChatRequest = z.object({
-	template_id: z.int32(),
+	target_doc: z.int32(),
 	source_docs: z.array(z.int32()),
 	query: z.string(),
 });

@@ -5,7 +5,11 @@ import { axiosInstance } from "#root/constant.ts";
 export const ChatListEntry = z.object({
 	chat_id: z.int32(),
 	display_name: z.string(),
-	is_completed: z.boolean(),
+	has_render: z.boolean(),
+	has_hwp: z.boolean(),
+	has_pdf: z.boolean(),
+	hwp_file_id: z.uuid().nullish(),
+	pdf_file_id: z.uuid().nullish(),
 });
 
 export type Chat = z.infer<typeof ChatListEntry>;

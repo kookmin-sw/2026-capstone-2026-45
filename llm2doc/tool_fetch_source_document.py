@@ -8,6 +8,7 @@ import json
 import re
 
 from typing import Any, Sequence
+from openai.types.responses.response_input_param import FunctionCallOutput
 
 from llm2doc.artifact.ocr import OCRArtifact
 from llm2doc.context.write import WriteContext
@@ -34,42 +35,40 @@ class ToolFetchSourceDocument:
 
         self.description = {
             "type": "function",
-            "function": {
-                "name": "fetch_source_document",
-                "description": "Fetch source document.",
-                "strict": True,
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "document_id": {
-                            "type": "number",
-                            "description": "The id of the document. Starts from 1.",
-                        },
-                        "page_id": {
-                            "type": "number",
-                            "description": "The page_id of the document. This is different from semantic page number (if any) and strictly counts up from 1.",
-                        },
+            "name": "fetch_source_document",
+            "description": "Fetch source document.",
+            "strict": True,
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "document_id": {
+                        "type": "number",
+                        "description": "The id of the document. Starts from 1.",
                     },
-                    "required": ["document_id", "page_id"],
-                    "additionalProperties": False,
+                    "page_id": {
+                        "type": "number",
+                        "description": "The page_id of the document. This is different from semantic page number (if any) and strictly counts up from 1.",
+                    },
                 },
+                "required": ["document_id", "page_id"],
+                "additionalProperties": False,
             },
         }
 
-    async def invoke(self, param: str, call_id: str) -> dict[str, Any]:
+    async def invoke(self, param: str, call_id: str) -> FunctionCallOutput:
         """LLM 함수 호출 포맷을 받아 페이지 HTML을 반환한다.
 
         입력 검증을 이 함수에서 모두 처리하므로, 잘못된 문서 ID나 페이지 번호가
         들어오더라도 예외를 터뜨리기보다 읽기 쉬운 오류 문자열을 돌려준다.
         """
-        param_parsed = json.loads(param)
-        doc_idx = int(param_parsed["document_id"]) - 1
         try:
+            param_parsed = json.loads(param)
+            doc_idx = int(param_parsed["document_id"]) - 1
             page_id = int(param_parsed["page_id"])
-        except (TypeError, ValueError):
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
             return {
                 "type": "function_call_output",
-                "output": "Error: page_id must be an integer starting from 1.",
+                "output": f"Error: invalid fetch_source_document arguments: {exc}",
                 "call_id": call_id,
             }
 

@@ -1,23 +1,25 @@
-"""semantic overlay 기반의 원본 문서 검색 도구.
+"""passage semantic artifact 기반의 원본 문서 검색 도구.
 
-이 버전은 단순 텍스트 블록만 쓰지 않고, 외부 artifact에 저장된 역할 정보
-(`generic_role`, `section_purpose` 등)를 함께 인덱싱한다. 따라서 질의와
-텍스트 내용뿐 아니라 문서 구조적 역할까지 반영한 검색이 가능하다.
+검색 단위는 OCR block이 아니라 SemanticArtifact의 content passage다.
+heading, body, table, caption/footnote가 함께 묶인 passage를 검색 record로
+인덱싱하고, excluded block은 검색 index에 넣지 않는다.
 """
 
 import json
 import os
 import re
 import asyncio
+import hashlib
 import chromadb
 import chromadb.errors
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 from chromadb.utils.embedding_functions import OpenAIEmbeddingFunction
 from openai import AsyncOpenAI
+from openai.types.responses.response_input_param import FunctionCallOutput
 
 from llm2doc.artifact.ocr import OCRArtifact
 from llm2doc.artifact.semantic import SemanticArtifact
@@ -26,7 +28,7 @@ from llm2doc.context.write import WriteContext
 from llm2doc.debug_trace import GenerationTracer
 
 
-COLLECTION_NAME = "docs_v2_semantic"
+COLLECTION_NAME = "docs_v3_passage_semantic"
 COLLECTION_BATCH_SIZE = 20
 RETRIEVAL_LIMIT = 12
 FIRST_STAGE_LIMIT = 12
@@ -138,6 +140,12 @@ class SearchRecord:
     role_confidence: float
     semantic_needs_review: bool
     source_kind: str
+    passage_id: str | None = None
+    page_span: tuple[int, int] | None = None
+    block_ids: list[str] = field(default_factory=list)
+    passage_title: str | None = None
+    passage_summary: str | None = None
+    main_function: str | None = None
 
 
 @dataclass(slots=True)
@@ -170,6 +178,43 @@ def _load_json(path: Path) -> Any:
     """UTF-8 JSON 파일을 읽어 파이썬 객체로 반환한다."""
     with path.open("rt", encoding="utf-8") as f:
         return json.load(f)
+
+
+def _collection_name_for_sources(
+    source_doc_infos: Sequence[dict[str, Any]] | None,
+    semantic_artifacts: Sequence[SemanticArtifact | None] | None = None,
+) -> str:
+    if not source_doc_infos and not semantic_artifacts:
+        return COLLECTION_NAME
+    source_identity = [
+        {
+            "tool_document_id": info.get("tool_document_id"),
+            "doc_id": info.get("doc_id"),
+            "display_name": info.get("display_name"),
+        }
+        for info in source_doc_infos or []
+    ]
+    semantic_identity = [
+        {
+            "schema_version": artifact.schema_version,
+            "passages": [
+                {
+                    "passage_id": passage.passage_id,
+                    "block_ids": passage.block_ids,
+                    "title": passage.title,
+                    "summary": passage.summary,
+                    "main_function": passage.main_function,
+                    "retrieval_text": passage.retrieval_text,
+                }
+                for passage in artifact.passages
+            ],
+        }
+        for artifact in semantic_artifacts or []
+        if artifact is not None
+    ]
+    identity = {"sources": source_identity, "semantic": semantic_identity}
+    digest = hashlib.sha1(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
+    return f"{COLLECTION_NAME}_{digest}"
 
 
 # 아래 coercion 계열 함수들은 artifact JSON처럼 타입이 불안정한 입력을
@@ -387,6 +432,9 @@ def _build_bm25_documents(records: Sequence[SearchRecord]) -> list[BM25Document]
         lexical_text = "\n".join(
             [
                 record.embedding_text,
+                record.passage_title or "",
+                record.passage_summary or "",
+                record.main_function or "",
                 record.generated_role_name or "",
                 record.section_purpose or "",
                 record.generic_role or "",
@@ -430,12 +478,13 @@ def _entity_attenuation(match_count: int, total_records: int) -> tuple[float, fl
 
 def _build_embedding_text(
     doc_id: int,
-    page_id: int,
+    page_span: tuple[int, int],
+    passage_id: str,
+    passage_title: str,
+    passage_summary: str,
+    main_function: str,
+    block_ids: Sequence[str],
     content: str,
-    generic_role: str | None,
-    domain_role: str | None,
-    generated_role_name: str | None,
-    section_purpose: str | None,
 ) -> str:
     """벡터 검색용 텍스트를 구성한다.
 
@@ -445,11 +494,12 @@ def _build_embedding_text(
     return "\n".join(
         [
             f"doc_id: {doc_id}",
-            f"page_id: {page_id}",
-            f"generic_role: {generic_role or 'unknown'}",
-            f"domain_role: {domain_role or 'unknown'}",
-            f"generated_role_name: {generated_role_name or 'unknown'}",
-            f"section_purpose: {section_purpose or 'unknown'}",
+            f"page_span: {page_span[0]}-{page_span[1]}",
+            f"passage_id: {passage_id}",
+            f"passage_title: {passage_title}",
+            f"passage_summary: {passage_summary}",
+            f"main_function: {main_function}",
+            f"block_ids: {', '.join(block_ids)}",
             "",
             "content:",
             content,
@@ -462,6 +512,12 @@ def _collection_metadata(record: SearchRecord) -> dict[str, Any]:
         "doc_id": record.doc_id,
         "page": record.page,
         "display_block_id": record.display_block_id,
+        "passage_id": record.passage_id or "unknown",
+        "page_span": "%s-%s" % record.page_span if record.page_span else "unknown",
+        "block_ids": json.dumps(record.block_ids, ensure_ascii=False),
+        "passage_title": record.passage_title or "unknown",
+        "passage_summary": record.passage_summary or "unknown",
+        "main_function": record.main_function or "unknown",
         "generic_role": record.generic_role or "unknown",
         "domain_role": record.domain_role or "unknown",
         "generated_role_name": record.generated_role_name or "unknown",
@@ -472,6 +528,48 @@ def _collection_metadata(record: SearchRecord) -> dict[str, Any]:
     }
 
 
+def _coerce_page_span(value: Any, fallback_page: int) -> tuple[int, int]:
+    if isinstance(value, Sequence) and not isinstance(value, str) and len(value) >= 2:
+        try:
+            start = int(value[0])
+            end = int(value[1])
+            return (start, end)
+        except (TypeError, ValueError):
+            pass
+    return (fallback_page, fallback_page)
+
+
+def _passage_display_blocks(
+    ocr_artifact: OCRArtifact,
+    sem_artifact: SemanticArtifact,
+    block_ids: Sequence[str],
+) -> tuple[list[str], list[str], int]:
+    locations: dict[str, tuple[int, int]] = {}
+    for page_index, sem_page in enumerate(sem_artifact.canonical_pages):
+        for block_index, sem_block in enumerate(sem_page.blocks):
+            locations[sem_block.block_id] = (page_index, block_index)
+
+    display_block_ids: list[str] = []
+    html_parts: list[str] = []
+    representative_page = 0
+    for block_id in block_ids:
+        location = locations.get(block_id)
+        if location is None:
+            continue
+        page_index, block_index = location
+        representative_page = page_index
+        if page_index >= len(ocr_artifact.pages):
+            continue
+        ocr_page = ocr_artifact.pages[page_index]
+        if block_index >= len(ocr_page.blocks):
+            continue
+        display_block_id = f"page-{page_index + 1}-block-{block_index + 1}"
+        display_block_ids.append(display_block_id)
+        html_parts.append(ocr_page.blocks[block_index].to_structured_html(ocr_page, block_id=display_block_id))
+
+    return display_block_ids, html_parts, representative_page
+
+
 def _build_search_records(
     src_docs: dict[int, OCRArtifact],
     semantic_docs: dict[int, SemanticArtifact] | None = None,
@@ -480,85 +578,57 @@ def _build_search_records(
 
     for doc_id, ocr_artifact in src_docs.items():
         sem_artifact = semantic_docs.get(doc_id) if semantic_docs else None
+        if sem_artifact is None or sem_artifact.schema_version != "semantic-passage-v1":
+            raise ValueError(
+                f"Source document {doc_id} does not have semantic-passage-v1 artifact. Rebuild SemanticArtifact."
+            )
+        if not sem_artifact.passages:
+            raise ValueError(f"Source document {doc_id} has no passages in semantic artifact.")
 
-        for page_index, ocr_page in enumerate(ocr_artifact.pages):
-            sem_page = None
-            if sem_artifact and page_index < len(sem_artifact.canonical_pages):
-                sem_page = sem_artifact.canonical_pages[page_index]
+        for passage in sem_artifact.passages:
+            display_block_ids, html_parts, representative_page = _passage_display_blocks(
+                ocr_artifact,
+                sem_artifact,
+                passage.block_ids,
+            )
+            if not display_block_ids:
+                continue
+            page_span = _coerce_page_span(passage.page_span, representative_page + 1)
+            record_id = f"passage:{doc_id}:{passage.passage_id}"
+            embedding_text = _build_embedding_text(
+                doc_id=doc_id,
+                page_span=page_span,
+                passage_id=passage.passage_id,
+                passage_title=passage.title,
+                passage_summary=passage.summary,
+                main_function=passage.main_function,
+                block_ids=display_block_ids,
+                content=passage.retrieval_text,
+            )
+            if not _should_index_text(embedding_text):
+                continue
 
-            if sem_page:
-                for block_index, sem_block in enumerate(sem_page.blocks, start=1):
-                    text = sem_block.text or ""
-                    if not _should_index_text(text):
-                        continue
-
-                    display_block_id = f"page-{page_index + 1}-block-{block_index}"
-                    ocr_block = (
-                        ocr_page.blocks[block_index - 1]
-                        if block_index <= len(ocr_page.blocks)
-                        else None
-                    )
-
-                    records[f"semantic:{doc_id}:{page_index + 1}:{block_index}"] = SearchRecord(
-                        record_id=f"semantic:{doc_id}:{page_index + 1}:{block_index}",
-                        doc_id=doc_id,
-                        page=page_index,
-                        display_block_id=display_block_id,
-                        embedding_text=_build_embedding_text(
-                            doc_id=doc_id,
-                            page_id=page_index + 1,
-                            content=text,
-                            generic_role=sem_block.generic_role,
-                            domain_role=sem_block.domain_role,
-                            generated_role_name=sem_block.generated_role_name,
-                            section_purpose=sem_block.section_purpose,
-                        ),
-                        display_html=(
-                            ocr_block.to_structured_html(ocr_page, block_id=display_block_id)
-                            if ocr_block
-                            else ""
-                        ),
-                        generic_role=sem_block.generic_role,
-                        domain_role=sem_block.domain_role,
-                        generated_role_name=sem_block.generated_role_name,
-                        section_purpose=sem_block.section_purpose,
-                        role_confidence=sem_block.role_confidence or 0.0,
-                        semantic_needs_review=sem_block.semantic_needs_review or False,
-                        source_kind="semantic",
-                    )
-            else:
-                for block_index, block in enumerate(ocr_page.blocks, start=1):
-                    text = block.content or ""
-                    if not _should_index_text(text):
-                        continue
-
-                    display_block_id = f"page-{page_index + 1}-block-{block_index}"
-                    records[f"fallback:{doc_id}:{page_index + 1}:{block_index}"] = SearchRecord(
-                        record_id=f"fallback:{doc_id}:{page_index + 1}:{block_index}",
-                        doc_id=doc_id,
-                        page=page_index,
-                        display_block_id=display_block_id,
-                        embedding_text=_build_embedding_text(
-                            doc_id=doc_id,
-                            page_id=page_index + 1,
-                            content=text,
-                            generic_role=None,
-                            domain_role=None,
-                            generated_role_name=None,
-                            section_purpose=None,
-                        ),
-                        display_html=block.to_structured_html(
-                            ocr_page,
-                            block_id=display_block_id,
-                        ),
-                        generic_role=None,
-                        domain_role=None,
-                        generated_role_name=None,
-                        section_purpose=None,
-                        role_confidence=0.0,
-                        semantic_needs_review=False,
-                        source_kind="fallback",
-                    )
+            records[record_id] = SearchRecord(
+                record_id=record_id,
+                doc_id=doc_id,
+                page=representative_page,
+                display_block_id=display_block_ids[0],
+                embedding_text=embedding_text,
+                display_html="\n".join(html_parts),
+                generic_role=None,
+                domain_role=None,
+                generated_role_name=passage.title,
+                section_purpose=passage.main_function,
+                role_confidence=0.0,
+                semantic_needs_review=False,
+                source_kind="passage",
+                passage_id=passage.passage_id,
+                page_span=page_span,
+                block_ids=display_block_ids,
+                passage_title=passage.title,
+                passage_summary=passage.summary,
+                main_function=passage.main_function,
+            )
 
     return records
 
@@ -615,6 +685,7 @@ class ToolSearchSourceDocument:
         bm25_client: BM25SearchClient | None = None,
         *,
         semantic_artifacts: Sequence[SemanticArtifact | None] | None = None,
+        source_doc_infos: Sequence[dict[str, Any]] | None = None,
         force_rebuild: bool = False,
         records_override: dict[str, SearchRecord] | None = None,
         collection_override: Any = None,
@@ -630,6 +701,7 @@ class ToolSearchSourceDocument:
         self.chroma: Any = None
         self._snapshot_counter = 0
         self.force_rebuild = force_rebuild
+        self.collection_name = _collection_name_for_sources(source_doc_infos, semantic_artifacts)
         self.doc_ids = list(range(1, len(src_docs) + 1))
         src_docs_dict = {i: doc for i, doc in enumerate(src_docs, start=1)}
         semantic_docs_dict = (
@@ -640,24 +712,22 @@ class ToolSearchSourceDocument:
 
         self.description = {
             "type": "function",
-            "function": {
-                "name": "search_source_document",
-                "description": (
-                    "Collect first-stage source document candidates relevant to the query. "
-                    "Returns ranked candidate blocks for deciding what document/page to fetch next."
-                ),
-                "strict": True,
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "query": {
-                            "type": "string",
-                            "description": "A natural-language search query for discovering useful source document candidates.",
-                        },
+            "name": "search_source_document",
+            "description": (
+                "Collect first-stage source document candidates relevant to the query. "
+                "Returns ranked candidate passages for deciding what document/page to fetch next."
+            ),
+            "strict": True,
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "A natural-language search query for discovering useful source document candidates.",
                     },
-                    "required": ["query"],
-                    "additionalProperties": False,
                 },
+                "required": ["query"],
+                "additionalProperties": False,
             },
         }
 
@@ -670,17 +740,17 @@ class ToolSearchSourceDocument:
                 model_name=os.environ["OPENAI_EMBED_MODEL"],
             )
 
-            self.chroma = chromadb.RustClient(path="file/chromadb")
+            self.chroma = chromadb.RustClient(path="debug_chromadb_cache")
             try:
                 if self.force_rebuild and self.collection is None:
                     try:
-                        self.chroma.delete_collection(name=COLLECTION_NAME)
+                        self.chroma.delete_collection(name=self.collection_name)
                     except Exception:
                         pass
 
                 if self.collection is None and not self.force_rebuild:
                     self.collection = self.chroma.get_collection(
-                        name=COLLECTION_NAME,
+                        name=self.collection_name,
                         embedding_function=embedding_function,
                     )
                     self.records_by_id = _build_search_records(src_docs_dict, semantic_docs_dict)
@@ -688,7 +758,7 @@ class ToolSearchSourceDocument:
                     raise chromadb.errors.NotFoundError("Collection rebuild requested.")
             except chromadb.errors.NotFoundError:
                 self.collection = self.chroma.create_collection(
-                    name=COLLECTION_NAME,
+                    name=self.collection_name,
                     embedding_function=embedding_function,
                 )
                 all_records = _build_search_records(src_docs_dict, semantic_docs_dict)
@@ -699,10 +769,17 @@ class ToolSearchSourceDocument:
             _build_bm25_documents(list(self.records_by_id.values()))
         )
 
-    async def invoke(self, param: str, call_id: str) -> dict[str, Any]:
+    async def invoke(self, param: str, call_id: str) -> FunctionCallOutput:
         """OpenAI function-call 인터페이스를 일반 검색 함수로 연결한다."""
-        param_parsed = json.loads(param)
-        query: str = param_parsed["query"]
+        try:
+            param_parsed = json.loads(param)
+            query = str(param_parsed["query"])
+        except (json.JSONDecodeError, KeyError, TypeError) as exc:
+            return {
+                "type": "function_call_output",
+                "output": f"Error: invalid search_source_document arguments: {exc}",
+                "call_id": call_id,
+            }
 
         output = await self.invoke_raw(query)
         return {"type": "function_call_output", "output": output, "call_id": call_id}
@@ -877,10 +954,13 @@ class ToolSearchSourceDocument:
                             "doc_id": record.doc_id,
                             "page_id": record.page + 1,
                             "block_id": record.display_block_id,
+                            "passage_id": record.passage_id,
+                            "page_span": record.page_span,
+                            "block_ids": record.block_ids,
                             "distance": distance_value,
-                            "generic_role": record.generic_role,
-                            "generated_role_name": record.generated_role_name,
-                            "section_purpose": record.section_purpose,
+                            "passage_title": record.passage_title,
+                            "passage_summary": record.passage_summary,
+                            "main_function": record.main_function,
                         }
                     )
             except Exception as exc:
@@ -917,6 +997,9 @@ class ToolSearchSourceDocument:
                                 "doc_id": int(hit.document_id),
                                 "page_id": hit.page_id,
                                 "block_id": hit.block_id,
+                                "passage_id": self.records_by_id.get(hit.record_id).passage_id
+                                if self.records_by_id.get(hit.record_id)
+                                else None,
                             }
                             for hit in hits
                         ],
@@ -946,6 +1029,9 @@ class ToolSearchSourceDocument:
                             "doc_id": record.doc_id,
                             "page_id": hit.page_id,
                             "block_id": hit.block_id,
+                            "passage_id": record.passage_id,
+                            "page_span": record.page_span,
+                            "block_ids": record.block_ids,
                         }
                     )
                 query_payloads.append({"query": lexical_query, "hits": payload_hits})
@@ -1069,6 +1155,9 @@ class ToolSearchSourceDocument:
                         "doc_id": candidate.record.doc_id,
                         "page_id": candidate.record.page + 1,
                         "block_id": candidate.record.display_block_id,
+                        "passage_id": candidate.record.passage_id,
+                        "page_span": candidate.record.page_span,
+                        "block_ids": candidate.record.block_ids,
                         "channels": sorted(candidate.channels),
                         "semantic_distance": candidate.semantic_distance,
                         "bm25_score": candidate.bm25_score,
@@ -1152,27 +1241,32 @@ class ToolSearchSourceDocument:
             return "First-stage search result: no matching source candidates found."
 
         output = [
-            "First-stage candidate bundle:",
-            "Use these candidates to decide which document_id/page_id should be fetched next.",
+            "First-stage passage candidate bundle:",
+            "Use these passage candidates to decide which document_id/page_id should be fetched next.",
             "",
         ]
         for index, candidate in enumerate(candidates[:TOOL_DISPLAY_LIMIT], start=1):
             record = candidate.record
             output.append(
-                "Candidate #{idx}: record_id={record_id}, doc_id={doc_id}, page_id={page_id}, "
-                "block_id={block_id}, channels={channels}, first_stage_score={score:.4f}".format(
+                "Candidate passage #{idx}: record_id={record_id}, doc_id={doc_id}, passage_id={passage_id}, "
+                "page_span={page_span}, representative_page_id={page_id}, channels={channels}, "
+                "first_stage_score={score:.4f}".format(
                     idx=index,
                     record_id=record.record_id,
                     doc_id=record.doc_id,
+                    passage_id=record.passage_id or "unknown",
+                    page_span=(
+                        f"{record.page_span[0]}-{record.page_span[1]}" if record.page_span else "unknown"
+                    ),
                     page_id=record.page + 1,
-                    block_id=record.display_block_id,
                     channels=",".join(sorted(candidate.channels)),
                     score=candidate.first_stage_score,
                 )
             )
+            output.append(f"block_ids={', '.join(record.block_ids) if record.block_ids else record.display_block_id}")
             output.append(
                 "semantic_distance={semantic_distance}, bm25_score={bm25_score}, entity_score={entity_score:.2f}, "
-                "generic_role={generic_role}, generated_role_name={role_name}, section_purpose={purpose}".format(
+                "title={title}, main_function={function}".format(
                     semantic_distance=(
                         f"{candidate.semantic_distance:.4f}"
                         if candidate.semantic_distance is not None
@@ -1182,11 +1276,12 @@ class ToolSearchSourceDocument:
                         f"{candidate.bm25_score:.4f}" if candidate.bm25_score is not None else "n/a"
                     ),
                     entity_score=candidate.entity_score,
-                    generic_role=record.generic_role or "unknown",
-                    role_name=record.generated_role_name or "unknown",
-                    purpose=record.section_purpose or "unknown",
+                    title=record.passage_title or record.generated_role_name or "unknown",
+                    function=record.main_function or record.section_purpose or "unknown",
                 )
             )
+            if record.passage_summary:
+                output.append(f"summary={record.passage_summary}")
             if candidate.matched_terms:
                 output.append(f"matched_terms={', '.join(candidate.matched_terms)}")
             output.append(f"preview={_preview_text(record.display_html)}")
@@ -1194,8 +1289,8 @@ class ToolSearchSourceDocument:
 
         return "\n".join(output)
 
-    async def invoke_raw(self, query: str) -> str:
-        """질의를 실행하고 1차 후보 10~12개를 반환한다."""
+    async def search_candidates(self, query: str) -> list[RetrievalCandidate]:
+        """Run retrieval and return ordered candidates for non-tool callers."""
         if not self.doc_ids:
             raise ValueError("document list is empty")
 
@@ -1225,4 +1320,9 @@ class ToolSearchSourceDocument:
                 "lexical_queries": profile.lexical_queries,
             },
         )
+        return ordered_candidates
+
+    async def invoke_raw(self, query: str) -> str:
+        """질의를 실행하고 1차 후보 10~12개를 반환한다."""
+        ordered_candidates = await self.search_candidates(query)
         return self._format_search_output(ordered_candidates)

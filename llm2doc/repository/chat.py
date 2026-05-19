@@ -12,12 +12,12 @@ from llm2doc.entity.message import Message, MessageDepth
 from llm2doc.repository.file import create_file
 
 
-async def create_chat(db: AsyncSession, name: str, template_id: int, source_docs: Iterable[int]):
+async def create_chat(db: AsyncSession, name: str, target_doc: int, source_docs: Iterable[int]):
     sources: list[ChatSource] = []
     for src_doc_id in source_docs:
         sources.append(ChatSource(doc_id=src_doc_id))
 
-    chat = Chat(display_name=name, template_id=template_id, source_docs=sources)
+    chat = Chat(display_name=name, target_doc_id=target_doc, source_docs=sources)
     db.add(chat)
     await db.flush([chat])
 
@@ -66,6 +66,14 @@ async def load_chat_message_all(db: AsyncSession, chat_id: int):
         yield row
 
 
+async def save_rendered_document(db: AsyncSession, chat_id: int, data: str):
+    file = await create_file(db, data, mime_type="text/json")
+
+    stmt = update(Chat).where(Chat.chat_id == chat_id).values(rendered_file_id=file.file_id)
+
+    await db.execute(stmt)
+
+
 async def save_chat_artifacts(db: AsyncSession, chat_id: int, hwp_file_id: UUID, pdf_file_id: UUID):
     stmt = (
         update(Chat)
@@ -76,23 +84,41 @@ async def save_chat_artifacts(db: AsyncSession, chat_id: int, hwp_file_id: UUID,
     await db.execute(stmt)
 
 
-async def get_chat_artifact(db: AsyncSession, chat_id: int, type: str):
+async def load_rendered_document(db: AsyncSession, chat_id: int):
     try:
-        chat = await db.get_one(Chat, chat_id)
+        result = await db.get_one(Chat, chat_id)
     except NoResultFound:
         raise HTTPException(404, "no chat found")
 
-    if type == "hwp":
-        return chat.hwp_file_id
-    if type == "pdf":
-        return chat.pdf_file_id
-    raise HTTPException(400, "invalid artifact type")
+    return result.rendered_file_id
+
+
+async def load_chat_hwp(db: AsyncSession, chat_id: int):
+    try:
+        result = await db.get_one(Chat, chat_id)
+    except NoResultFound:
+        raise HTTPException(404, "no chat found")
+
+    return result.hwp_file_id
+
+
+async def load_chat_pdf(db: AsyncSession, chat_id: int):
+    try:
+        result = await db.get_one(Chat, chat_id)
+    except NoResultFound:
+        raise HTTPException(404, "no chat found")
+
+    return result.pdf_file_id
 
 
 async def delete_chat(db: AsyncSession, chat_id: int):
     chat = await db.get(Chat, chat_id)
     if chat is None:
         raise HTTPException(404, "chat not found")
+
+    if chat.rendered_file_id is not None:
+        stmt = delete(File).where(File.file_id == chat.rendered_file_id)
+        await db.execute(stmt)
 
     if chat.hwp_file_id is not None:
         stmt = delete(File).where(File.file_id == chat.hwp_file_id)
@@ -103,11 +129,3 @@ async def delete_chat(db: AsyncSession, chat_id: int):
         await db.execute(stmt)
 
     await db.delete(chat)
-
-
-async def rename_chat(db: AsyncSession, chat_id: int, display_name: str):
-    chat = await db.get(Chat, chat_id)
-    if chat is None:
-        raise HTTPException(404, "chat not found")
-
-    chat.display_name = display_name

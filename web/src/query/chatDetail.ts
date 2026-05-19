@@ -11,11 +11,13 @@ export const ChatMessageEntry = z.object({
 
 export const ChatDetailResponse = z.object({
 	display_name: z.string(),
-	is_completed: z.boolean(),
-	hwp_file_id: z.string().uuid().nullish(),
-	pdf_file_id: z.string().uuid().nullish(),
+	has_render: z.boolean(),
+	has_hwp: z.boolean(),
+	has_pdf: z.boolean(),
+	hwp_file_id: z.uuid().nullish(),
+	pdf_file_id: z.uuid().nullish(),
 	progress: z.number().nullish(),
-	template_id: z.int32(),
+	target_doc: z.int32(),
 	source_docs: z.array(z.int32()),
 	messages: z.array(ChatMessageEntry),
 });

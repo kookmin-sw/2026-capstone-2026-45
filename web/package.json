@@ -9,7 +9,7 @@
 	},
 	"scripts": {
 		"dev": "vite --configLoader native",
-		"build": "vite build --configLoader native",
+		"build": "tsc -b && vite build --configLoader native",
 		"lint": "tsc -b --noEmit && biome check",
 		"preview": "vite preview",
 		"format": "biome check --write --unsafe"
@@ -21,7 +21,6 @@
 		"@tailwindcss/vite": "^4.2.4",
 		"@tanstack/react-query": "^5.99.0",
 		"@tanstack/react-router": "^1.168.26",
-		"@tanstack/react-router-devtools": "^1.166.13",
 		"axios": "^1.15.2",
 		"clsx": "^2.1.1",
 		"filesize": "^11.0.17",
@@ -29,7 +28,6 @@
 		"react": "^19.2.4",
 		"react-dom": "^19.2.4",
 		"react-markdown": "^10.1.0",
-		"react-pdf": "^10.4.1",
 		"tailwind-merge": "^3.5.0",
 		"tailwindcss": "^4.2.4",
 		"zod": "^4.3.6",
@@ -39,6 +37,7 @@
 		"@babel/core": "^7.29.0",
 		"@biomejs/biome": "^2.4.12",
 		"@rolldown/plugin-babel": "^0.2.2",
+		"@tanstack/router-devtools": "^1.166.13",
 		"@tanstack/router-plugin": "^1.167.29",
 		"@types/babel__core": "^7.20.5",
 		"@types/node": "^24.12.2",

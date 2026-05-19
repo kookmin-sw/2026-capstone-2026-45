@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import List, Dict, Optional, Any
+from typing import List, Dict, Optional, Any, Literal
 
 
 class SemanticHints(BaseModel):
@@ -42,6 +42,9 @@ class CanonicalBlock(BaseModel):
     generated_role_description: Optional[str] = None
     generated_parent_role_name: Optional[str] = None
     generated_role_level: Optional[str] = None
+    passage_id: Optional[str] = None
+    content_status: Optional[str] = None
+    non_content_hints: List[Dict[str, Any]] = Field(default_factory=list)
     notes: List[str] = Field(default_factory=list)
 
 
@@ -183,6 +186,8 @@ class SemanticRunSummary(BaseModel):
     avg_role_confidence: float
     fallback_reasons: Dict[str, int]
     applied_source_counts: Dict[str, int]
+    passage_count: int = 0
+    excluded_block_count: int = 0
 
 
 class RoleTraceEntry(BaseModel):
@@ -197,6 +202,17 @@ class RoleTraceEntry(BaseModel):
     latency_ms: int
 
 
+class PassageTraceEntry(BaseModel):
+    page: int
+    mode: str
+    input_payload: Dict[str, Any]
+    raw_response: Optional[str] = None
+    parsed_result: Optional[Dict[str, Any]] = None
+    repaired_result: Dict[str, Any]
+    fallback_reason: Optional[str] = None
+    latency_ms: int = 0
+
+
 class Diagnostics(BaseModel):
     reference_path: str
     ocr_source: str
@@ -207,6 +223,7 @@ class Diagnostics(BaseModel):
     ingest: IngestDiagnostics
     semantic: SemanticRunSummary
     semantic_trace: Optional[List[RoleTraceEntry]] = None
+    passage_trace: Optional[List[PassageTraceEntry]] = None
 
 
 class CanonicalPageArtifact(BaseModel):
@@ -219,7 +236,35 @@ class CanonicalPageArtifact(BaseModel):
     blocks: List[CanonicalBlock]
 
 
+class DocumentProfile(BaseModel):
+    language: str
+    page_count: int
+    block_count: int
+    document_family: str
+
+
+class SemanticPassage(BaseModel):
+    passage_id: str
+    page_span: List[int]
+    block_ids: List[str]
+    title: str
+    summary: str
+    main_function: str
+    retrieval_text: str
+    representative_block_id: str
+    passage_role: Optional[str] = None
+
+
+class ExcludedBlock(BaseModel):
+    block_id: str
+    reason: str
+
+
 class SemanticArtifact(BaseModel):
+    schema_version: Literal["semantic-passage-v1"]
+    document_profile: DocumentProfile
     template: ReferenceTemplate
     diagnostics: Diagnostics
     canonical_pages: List[CanonicalPageArtifact]
+    passages: List[SemanticPassage]
+    excluded_blocks: List[ExcludedBlock]

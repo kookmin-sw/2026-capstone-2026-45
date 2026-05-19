@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException
 
 from llm2doc.dto.document import DocumentListEntry
-from llm2doc.entity import Document, DocumentImage, DocumentLog, File
+from llm2doc.entity import Document, DocumentImage, File
 from llm2doc.entity.document import DocumentStatus
 
 
@@ -18,19 +18,21 @@ async def list_all_documents(db: AsyncSession) -> list[DocumentListEntry]:
         .label("pages_cnt")
     )
 
-    stmt = select(Document.doc_id, Document.display_name, pages_cnt, Document.process_status).order_by(
-        Document.doc_id.desc()
-    )
+    stmt = select(
+        Document.doc_id, Document.display_name, pages_cnt, Document.process_status, Document.process_log
+    ).order_by(Document.doc_id.desc())
 
     result: list[DocumentListEntry] = []
 
     async for row in await db.stream(stmt):
+        print(row)
         result.append(
             DocumentListEntry(
                 doc_id=row.doc_id,
                 display_name=row.display_name,
                 pages_cnt=row.pages_cnt,
                 process_status=row.process_status,
+                process_log=row.process_log,
             )
         )
 
@@ -92,19 +94,3 @@ async def is_all_documents_completed(db: AsyncSession, doc_ids: list[int]) -> bo
 
     result = await db.execute(stmt)
     return result.scalar_one() == 0
-
-
-async def rename_document(db: AsyncSession, doc_id: int, display_name: str):
-    doc = await db.get_one(Document, doc_id)
-    doc.display_name = display_name
-
-
-async def append_document_log(db: AsyncSession, doc_id: int, msg: str):
-    db.add(DocumentLog(doc_id=doc_id, content_text=msg.strip()))
-
-
-async def delete_document(db: AsyncSession, doc_id: int):
-    doc = await db.get_one(Document, doc_id)
-
-    await db.execute(doc.images.delete())
-    await db.delete(doc)

@@ -18,9 +18,8 @@ class WriteContext:
 
     pipeline_ctx: PipelineContext
     chat_id: int
-    template_id: int
+    target_doc_id: int
     source_doc_ids: Sequence[int]
-    target_doc_id: int | None = None
     tracer: GenerationTracer | None = None
 
     async def append_message(self, depth: MessageDepth, message: str, is_markdown: bool = False):

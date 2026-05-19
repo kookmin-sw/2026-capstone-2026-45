@@ -7,6 +7,7 @@ import {
 } from "@mantine/core";
 import { AlertTriangleIcon, Maximize2 } from "lucide-react";
 import { useState } from "react";
+import type { DocumentListEntry } from "#root/query/documentList";
 import { cn } from "../utils/cn";
 import { Badge } from "./Badge";
 
@@ -18,12 +19,7 @@ export interface DocumentCardButton {
 }
 
 interface DocumentCardProps {
-	document: {
-		doc_id: number;
-		display_name: string;
-		process_status?: string;
-		thumbnail?: string;
-	};
+	document: DocumentListEntry;
 	onOpen: () => void;
 	buttons?: DocumentCardButton[];
 	selectionState?: "target" | "source";
@@ -36,10 +32,6 @@ export const DocumentCard = ({
 	selectionState,
 }: DocumentCardProps) => {
 	const [hovered, setHovered] = useState(false);
-
-	const backgroundImage = doc.thumbnail
-		? `url(${doc.thumbnail})`
-		: `url(/api/documents/${doc.doc_id}/image/0)`;
 
 	return (
 		<div
@@ -57,13 +49,12 @@ export const DocumentCard = ({
 			<div
 				className="h-[80%] w-full bg-no-repeat bg-cover flex items-center justify-center"
 				style={{
-					backgroundImage,
+					backgroundImage: `url(/api/documents/${doc.doc_id}/image/0)`,
 				}}
 			>
 				{doc.process_status === "error" ? (
 					<AlertTriangleIcon size={40} />
 				) : (
-					doc.process_status !== undefined &&
 					doc.process_status !== "completed" && <Loader size="xl" />
 				)}
 			</div>

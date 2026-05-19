@@ -9,7 +9,8 @@ async def with_db(request: Request):
     db = validate_type(request.state.db, AsyncEngine)
 
     async with AsyncSession(db) as sess:
-        yield sess
+        async with sess.begin():
+            yield sess
 
 
 WithDB: TypeAlias = Annotated[AsyncSession, Depends(with_db)]

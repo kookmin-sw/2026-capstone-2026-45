@@ -1,6 +1,7 @@
 import json
 import asyncio
-from typing import Sequence, Any
+from typing import Sequence
+from openai.types.responses.response_input_param import FunctionCallOutput
 
 
 class ToolAskUserQuestion:
@@ -9,30 +10,29 @@ class ToolAskUserQuestion:
 
         self.description = {
             "type": "function",
-            "function": {
-                "name": "ask_user_question",
-                "description": "Ask the user a question with suggested choices. User may also enter custom answers.",
-                "strict": True,
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "question": {
-                            "type": "string",
-                            "description": "The question to ask the user. Must be Korean.",
-                        },
-                        "choices": {
-                            "type": "array",
-                            "items": {"type": "string"},
-                            "description": "Suggested answer options to present to the user. Must be Korean.",
-                        },
+            "name": "ask_user_question",
+            "description": "Ask the user a question with suggested choices. User may also enter custom answers.",
+            "strict": True,
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "question": {
+                        "type": "string",
+                        "description": "The question to ask the user. Must be Korean.",
                     },
-                    "required": ["question", "choices"],
-                    "additionalProperties": False,
+                    "choices": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Suggested answer options to present to the user. Must be Korean.",
+                        "minItems": 1,
+                    },
                 },
+                "required": ["question", "choices"],
+                "additionalProperties": False,
             },
         }
 
-    async def invoke(self, param: str, call_id: str) -> dict[str, Any]:
+    async def invoke(self, param: str, call_id: str) -> FunctionCallOutput:
         param_parsed = json.loads(param)
         question: str = param_parsed["question"]
         choices: Sequence[str] = param_parsed["choices"]

@@ -12,9 +12,6 @@ from beartype.door import die_if_unbearable
 T = TypeVar("T")
 
 
-IMAGE_EXTENSIONS = {"bmp", "jpeg", "jpg", "png", "tif", "tiff", "webp"}
-
-
 def validate_type(obj: Any, hint: type[T]) -> T:
     die_if_unbearable(obj, hint)
     return cast(T, obj)
@@ -25,9 +22,13 @@ def image_as_data_uri(img: Image.Image) -> str:
     buf = BytesIO()
     img.save(buf, "png")
 
-    s = base64.standard_b64encode(buf.getvalue()).decode()
+    buf.seek(0)
 
-    return "data:image/png;base64," + s
+    output = BytesIO(b"data:image/png;base64,")
+    output.seek(0, 2)
+    base64.encode(buf, output)
+
+    return output.getvalue().decode()
 
 
 async def join_thread_async(thread: Thread):
