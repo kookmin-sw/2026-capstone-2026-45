@@ -18,6 +18,8 @@ def format_date_slash(d: date) -> str:
 
 def format_num(v: Decimal, decimal_places: int = 0, suffix: str = "") -> str:
     """Format decimal with thousands separator and optional suffix."""
+    if v == Decimal("-1"):
+        return "-"
     fmt = f",.{decimal_places}f"
     return f"{v:{fmt}}{suffix}"
 

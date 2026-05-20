@@ -52,6 +52,9 @@ class OpenDartProvider:
     CORP_CODE_URL = "https://opendart.fss.or.kr/api/corpCode.xml"
     FINANCIAL_STATEMENT_URL = "https://opendart.fss.or.kr/api/fnlttSinglAcntAll.json"
     COMPANY_INFO_URL = "https://opendart.fss.or.kr/api/company.json"
+    FOREIGN_SHARE_URL = "https://opendart.fss.or.kr/api/foreignShareStatus.json"
+    SHAREHOLDER_URL = "https://opendart.fss.or.kr/api/shareholderStatus.json"
+    DIVIDEND_URL = "https://opendart.fss.or.kr/api/alotvSttus.json"
 
     def __init__(self, api_key: str, *, cache_dir: str | Path = ".cache/api_facts/opendart", timeout: float = 15.0):
         self.api_key = api_key
@@ -77,6 +80,51 @@ class OpenDartProvider:
                 "corp_code": corp_code,
             },
         )
+
+    def fetch_foreign_share_status(self, corp_code: str, bsns_year: int, reprt_code: str) -> list[dict[str, Any]]:
+        payload = self._request_json(
+            self.FOREIGN_SHARE_URL,
+            {
+                "crtfc_key": self.api_key,
+                "corp_code": corp_code,
+                "bsns_year": str(bsns_year),
+                "reprt_code": reprt_code,
+            },
+        )
+        rows = payload.get("list")
+        if isinstance(rows, list) and rows:
+            return [row for row in rows if isinstance(row, dict)]
+        return []
+
+    def fetch_shareholder_status(self, corp_code: str, bsns_year: int, reprt_code: str) -> list[dict[str, Any]]:
+        payload = self._request_json(
+            self.SHAREHOLDER_URL,
+            {
+                "crtfc_key": self.api_key,
+                "corp_code": corp_code,
+                "bsns_year": str(bsns_year),
+                "reprt_code": reprt_code,
+            },
+        )
+        rows = payload.get("list")
+        if isinstance(rows, list) and rows:
+            return [row for row in rows if isinstance(row, dict)]
+        return []
+
+    def fetch_dividend_status(self, corp_code: str, bsns_year: int, reprt_code: str) -> list[dict[str, Any]]:
+        payload = self._request_json(
+            self.DIVIDEND_URL,
+            {
+                "crtfc_key": self.api_key,
+                "corp_code": corp_code,
+                "bsns_year": str(bsns_year),
+                "reprt_code": reprt_code,
+            },
+        )
+        rows = payload.get("list")
+        if isinstance(rows, list) and rows:
+            return [row for row in rows if isinstance(row, dict)]
+        return []
 
     def fetch_financial_statement(
         self,
