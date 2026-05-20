@@ -3,39 +3,15 @@ import asyncio
 import dotenv
 
 from aiohttp import ClientSession
-from datetime import datetime
-from email.utils import parsedate_to_datetime
-from typing import Any, Literal
+from typing import Literal
 from bs4 import BeautifulSoup
-from pydantic import BaseModel, TypeAdapter, Field, field_validator
+from pydantic import TypeAdapter
 
+from llm2doc.crawl_news._dto import NewsSearchItem, NewsSearchResult
 from llm2doc.util import read_at_most
 
 
 API_URL = "https://openapi.naver.com/v1/search/news.json"
-
-
-class NewsSearchItem(BaseModel):
-    title: str
-    original_link: str = Field(alias="originallink")
-    link: str
-    description: str
-    pub_date: datetime = Field(alias="pubDate")
-
-    @field_validator("pub_date", mode="before")
-    @classmethod
-    def parse_rfc2822_date(cls, value: Any) -> Any:
-        try:
-            return parsedate_to_datetime(value)
-        except Exception:
-            raise ValueError(f"Invalid RFC 2822 date format: {value}")
-
-
-class NewsSearchResult(BaseModel):
-    total: int
-    start: int
-    display: int
-    items: list[NewsSearchItem]
 
 
 async def search_naver_news_raw(
