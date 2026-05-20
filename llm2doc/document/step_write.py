@@ -36,13 +36,20 @@ async def step_generate_report_narrative(
 
     system_prompt = f"""
 You are a professional equity researcher.
+
+# Intro
 Today is {date_fmt}.
 Your task is to write the narrative sections of an investment report for {company_name} ({ticker}).
 
 You MUST use the provided tools to search for evidence and fetch full content when needed.
 Ground all your findings in the evidence. Do NOT fabricate information.
 
-Output requirements:
+# Tool use
+Use `search_evidence` tool to search for evidences to use. HOWEVER, because search returns truncated version of the document, you must NOT base your report based on search list.
+
+Instead, use `fetch_content` tool to fetch the actual content of that source. You may only use sources that were fetched as grounding source.
+
+# Output requirements
 1. A short title, composed of 2-5 words.
 2. 2-3 body sections.
 3. Each section must have a 'heading' and 'content'.
