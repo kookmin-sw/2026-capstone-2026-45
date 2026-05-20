@@ -12,23 +12,32 @@ from llm2doc.crawl_news._fetch import fetch_page_with_proxy, parse_naver_news
 from llm2doc.document.evidence import EvidenceManager
 from llm2doc.entity import News
 from llm2doc.repository.artifact import load_artifact
+from llm2doc.context.write import WriteContext
 
 
 logger = logging.getLogger(__name__)
 
 
 class ResearcherTools:
-    def __init__(self, db: AsyncSession, ticker: str, doc_ids: Sequence[int]):
+    def __init__(self, ctx: WriteContext, db: AsyncSession, ticker: str, doc_ids: Sequence[int]):
+        self.ctx = ctx
         self.db = db
         self.ticker = ticker
         self.doc_ids = doc_ids
-        self.evidence_manager = EvidenceManager()
+        self.evidence_manager = EvidenceManager(ctx=ctx)
 
-    def search_evidence(self, query: str) -> str:
+    async def search_evidence(self, query: str) -> str:
         """
         Hybrid search for evidence (documents and news).
         """
         try:
+            await self.ctx.append_trace(
+                {
+                    "type": "searching_evidence",
+                    "component": "ResearcherTools",
+                    "query": query,
+                }
+            )
             collection = self.evidence_manager.get_collection()
 
             # Vector Search (News have doc_id = -1)

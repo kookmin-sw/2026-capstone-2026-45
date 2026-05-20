@@ -9,11 +9,13 @@ from openai import AsyncOpenAI
 
 from llm2doc.document.template1 import ReportBodySection
 from llm2doc.document.tools import ResearcherTools
+from llm2doc.context.write import WriteContext
 
 logger = logging.getLogger(__name__)
 
 
 async def step_generate_report_narrative(
+    ctx: WriteContext,
     db: AsyncSession,
     ticker: str,
     company_name: str,
@@ -27,7 +29,7 @@ async def step_generate_report_narrative(
         api_key=os.environ["OPENAI_API_KEY"],
         base_url=os.environ.get("OPENAI_BASE_URL"),
     )
-    tools = ResearcherTools(db, ticker, doc_ids)
+    tools = ResearcherTools(ctx, db, ticker, doc_ids)
     tool_definitions = tools.get_tool_definitions()
 
     date_fmt = datetime.now().strftime("%Y-%m-%d")
@@ -68,7 +70,14 @@ When you are ready, output ONLY a JSON object with the following structure:
     model = os.environ["OPENAI_MODEL"]
     
     # Tool Loop
-    for _ in range(10):  # Max 10 turns
+    for turn in range(10):  # Max 10 turns
+        await ctx.append_trace(
+            {
+                "type": "narrative_generation_turn",
+                "component": "step_generate_report_narrative",
+                "turn": turn + 1,
+            }
+        )
         response = await client.chat.completions.create(
             model=model,
             messages=messages, # type: ignore
@@ -88,7 +97,15 @@ When you are ready, output ONLY a JSON object with the following structure:
 
             if tool_call.function.name == "search_evidence":
                 args = json.loads(tool_call.function.arguments)
-                result = tools.search_evidence(args["query"])
+                await ctx.append_trace(
+                    {
+                        "type": "tool_call",
+                        "component": "step_generate_report_narrative",
+                        "tool": "search_evidence",
+                        "query": args["query"],
+                    }
+                )
+                result = await tools.search_evidence(args["query"])
                 messages.append(
                     {
                         "role": "tool",
@@ -98,6 +115,14 @@ When you are ready, output ONLY a JSON object with the following structure:
                 )
             elif tool_call.function.name == "fetch_content":
                 args = json.loads(tool_call.function.arguments)
+                await ctx.append_trace(
+                    {
+                        "type": "tool_call",
+                        "component": "step_generate_report_narrative",
+                        "tool": "fetch_content",
+                        "source_id": args["source_id"],
+                    }
+                )
                 result = await tools.fetch_content(args["source_id"])
                 messages.append(
                     {

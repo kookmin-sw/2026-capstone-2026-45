@@ -62,12 +62,26 @@ async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str):
     )
 
     # 1. Collect Numerical Data
+    await ctx.append_trace(
+        {
+            "type": "collecting_numerical_data",
+            "component": "step_run_template1_pipeline",
+            "ticker": stock_ticker,
+        }
+    )
     collector = Template1Collector()
     data = await asyncio.to_thread(collector.collect, stock_code=stock_ticker)
     logger.info("Numerical data collected.")
 
     # 2. Index Evidence
-    evidence_manager = EvidenceManager()
+    await ctx.append_trace(
+        {
+            "type": "indexing_evidence_started",
+            "component": "step_run_template1_pipeline",
+            "doc_count": len(ctx.source_doc_ids),
+        }
+    )
+    evidence_manager = EvidenceManager(ctx=ctx)
     async with ctx.pipeline_ctx.with_db() as db:
         # Index Documents
         for doc_id in ctx.source_doc_ids:
@@ -75,7 +89,22 @@ async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str):
         
         # Index News
         try:
+            await ctx.append_trace(
+                {
+                    "type": "searching_news",
+                    "component": "step_run_template1_pipeline",
+                    "ticker": stock_ticker,
+                }
+            )
             news_items = await search_naver_news(query=stock_ticker, limit=100)
+            
+            await ctx.append_trace(
+                {
+                    "type": "indexing_news",
+                    "component": "step_run_template1_pipeline",
+                    "news_count": len(news_items),
+                }
+            )
             saved_news = []
             for item in news_items:
                 news_entity = await add_news_meta(db, item)
@@ -85,9 +114,23 @@ async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str):
         except Exception as e:
             logger.warning(f"Failed to index news: {e}")
 
+    await ctx.append_trace(
+        {
+            "type": "indexing_evidence_completed",
+            "component": "step_run_template1_pipeline",
+        }
+    )
+
     # 3. Generate Narrative
+    await ctx.append_trace(
+        {
+            "type": "generating_narrative",
+            "component": "step_run_template1_pipeline",
+        }
+    )
     async with ctx.pipeline_ctx.with_db() as db:
         title, body_sections = await step_generate_report_narrative(
+            ctx=ctx,
             db=db,
             ticker=stock_ticker,
             company_name=data.company.name,
@@ -97,6 +140,13 @@ async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str):
         data.body_sections = body_sections
 
     # 4. Fill Template
+    await ctx.append_trace(
+        {
+            "type": "filling_template",
+            "component": "step_run_template1_pipeline",
+            "template_id": 1,
+        }
+    )
     import tempfile
     import os
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -106,6 +156,12 @@ async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str):
         await asyncio.to_thread(fill_template, [hwp_path, pdf_path], 1, data)
 
         # Persistence
+        await ctx.append_trace(
+            {
+                "type": "saving_artifacts",
+                "component": "step_run_template1_pipeline",
+            }
+        )
         from llm2doc.repository.file import create_file
         from llm2doc.repository.chat import save_chat_artifacts, update_chat_status
 

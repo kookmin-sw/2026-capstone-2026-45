@@ -48,9 +48,26 @@ async def step_resolve_company_for_chat(ctx: WriteContext, query: str | None, st
 
     info = await detect_company(query or "", history=history)
 
+    await ctx.append_trace(
+        {
+            "type": "company_detection_result",
+            "component": "step_select_company",
+            "detected_name": info.company_name,
+            "detected_ticker": info.ticker,
+        }
+    )
+
     async with ctx.pipeline_ctx.with_db() as db:
         if info.company_name or info.ticker:
             stocks = await search_stock(db, name=info.company_name, ticker=info.ticker)
+
+            await ctx.append_trace(
+                {
+                    "type": "stock_search_result",
+                    "component": "step_select_company",
+                    "match_count": len(stocks),
+                }
+            )
 
             if len(stocks) == 1:
                 stock = stocks[0]

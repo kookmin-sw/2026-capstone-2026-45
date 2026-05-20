@@ -1,20 +1,22 @@
 import os
 import chromadb
 
-from typing import Any, cast
+from typing import Any, cast, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from chromadb.utils.embedding_functions import OpenAIEmbeddingFunction
 
 from llm2doc.entity import News
 from llm2doc.artifact.semantic import SemanticArtifactPipeline
 from llm2doc.repository.artifact import load_artifact
+from llm2doc.context.write import WriteContext
 
 
 COLLECTION_NAME = "unified_evidence_v1"
 
 
 class EvidenceManager:
-    def __init__(self):
+    def __init__(self, ctx: Optional[WriteContext] = None):
+        self.ctx = ctx
         self.client = chromadb.PersistentClient(path="./file/chroma_db")
         self.embedding_function = OpenAIEmbeddingFunction(
             api_key=os.environ["OPENAI_EMBED_API_KEY"],
@@ -34,6 +36,15 @@ class EvidenceManager:
         existing = collection.get(where={"source_id": f"doc:{doc_id}"}, limit=1)
         if existing["ids"]:
             return
+
+        if self.ctx:
+            await self.ctx.append_trace(
+                {
+                    "type": "syncing_document",
+                    "component": "EvidenceManager",
+                    "doc_id": doc_id,
+                }
+            )
 
         semantic_data = await load_artifact(db, doc_id, SemanticArtifactPipeline)
         if not semantic_data:
@@ -59,6 +70,15 @@ class EvidenceManager:
 
     async def sync_news(self, ticker: str, news_items: list[News]):
         collection = self.get_collection()
+
+        if self.ctx:
+            await self.ctx.append_trace(
+                {
+                    "type": "syncing_news",
+                    "component": "EvidenceManager",
+                    "news_count": len(news_items),
+                }
+            )
 
         ids = []
         docs = []
