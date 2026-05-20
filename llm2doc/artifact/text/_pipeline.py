@@ -1,5 +1,4 @@
 import rhwp
-import codecs
 
 from chardet import UniversalDetector, EncodingEra
 from markitdown import MarkItDown

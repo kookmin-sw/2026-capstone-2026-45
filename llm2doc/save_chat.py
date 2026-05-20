@@ -15,7 +15,6 @@ async def save_chat_messages(db: AsyncSession, chat_id: int, save_path: str):
     stmt = select(Message).where(Message.chat_id == chat_id).order_by(Message.message_id)
     messages = await db.stream_scalars(stmt)
 
-    final_path = os.path.join(save_path, "final.json")
     trace_path = os.path.join(save_path, "trace.jsonl")
     messages_path = os.path.join(save_path, "messages.md")
 

@@ -158,11 +158,11 @@ class GenerationTracer:
             component = str(message.get("component") or "trace")
             duration = message.get("duration_ms")
             payload = {
-                key: value
-                for key, value in message.items()
-                if key not in {"event", "type", "component", "duration_ms"}
+                key: value for key, value in message.items() if key not in {"event", "type", "component", "duration_ms"}
             }
-            self.event(component, event, payload or None, duration_ms=duration if isinstance(duration, (int, float)) else None)
+            self.event(
+                component, event, payload or None, duration_ms=duration if isinstance(duration, (int, float)) else None
+            )
             if component.startswith("search"):
                 self.record_search_event(event, payload)
             return

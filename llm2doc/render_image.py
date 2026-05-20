@@ -8,8 +8,8 @@ from typing import Sequence
 from pydantic import BaseModel
 from beartype import beartype
 
-from llm2doc.artifact.ocr import OCRArtifact, OCRPage
-from llm2doc.artifact.style import StyleArtifact, BlockStyle
+from llm2doc.artifact.ocr import OCRPage
+from llm2doc.artifact.style import BlockStyle
 from llm2doc.font import PathToFontFamily
 
 

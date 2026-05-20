@@ -103,7 +103,6 @@ async def _align_characters(ctx: StyleAnalyzeContext, lines: list[list[np.ndarra
     results = await asyncio.gather(*futures)
 
     colors = list(chain.from_iterable([x[0] for x in results]))
-    chars = list(chain.from_iterable([x[1] for x in results]))
     font_families = list(chain.from_iterable([x[2] for x in results]))
 
     if len(colors) == 0 or len(font_families) == 0:

@@ -14,7 +14,6 @@ import chromadb
 import chromadb.errors
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 from chromadb.utils.embedding_functions import OpenAIEmbeddingFunction
@@ -843,11 +842,7 @@ class ToolSearchSourceDocument:
             "llm_expansion_requested",
             {"query": profile.raw_query, "source_documents": self.doc_ids},
         )
-        model_name = (
-            os.environ.get("OPENAI_QUERY_EXPANSION_MODEL")
-            or os.environ.get("OPENAI_MODEL")
-            or "gpt-4.1-mini"
-        )
+        model_name = os.environ.get("OPENAI_QUERY_EXPANSION_MODEL") or os.environ.get("OPENAI_MODEL") or "gpt-4.1-mini"
         response = await self.client.responses.create(
             model=model_name,
             input=[
@@ -940,7 +935,11 @@ class ToolSearchSourceDocument:
                         continue
                     distance_value = float(distance)
                     existing = candidates.get(record_id)
-                    if existing is None or existing.semantic_distance is None or distance_value < existing.semantic_distance:
+                    if (
+                        existing is None
+                        or existing.semantic_distance is None
+                        or distance_value < existing.semantic_distance
+                    ):
                         candidates[record_id] = RetrievalCandidate(
                             record=record,
                             channels={"semantic"},
@@ -1131,8 +1130,7 @@ class ToolSearchSourceDocument:
 
                 existing.channels.update(candidate.channels)
                 if candidate.semantic_distance is not None and (
-                    existing.semantic_distance is None
-                    or candidate.semantic_distance < existing.semantic_distance
+                    existing.semantic_distance is None or candidate.semantic_distance < existing.semantic_distance
                 ):
                     existing.semantic_distance = candidate.semantic_distance
                 if candidate.bm25_score is not None and (
@@ -1141,9 +1139,7 @@ class ToolSearchSourceDocument:
                     existing.bm25_score = candidate.bm25_score
                 existing.entity_score = max(existing.entity_score, candidate.entity_score)
                 if candidate.matched_terms:
-                    existing.matched_terms = sorted(
-                        set(existing.matched_terms or []).union(candidate.matched_terms)
-                    )
+                    existing.matched_terms = sorted(set(existing.matched_terms or []).union(candidate.matched_terms))
 
         merged_candidates = list(merged.values())
         self._trace_event(
@@ -1256,9 +1252,7 @@ class ToolSearchSourceDocument:
                     record_id=record.record_id,
                     doc_id=record.doc_id,
                     passage_id=record.passage_id or "unknown",
-                    page_span=(
-                        f"{record.page_span[0]}-{record.page_span[1]}" if record.page_span else "unknown"
-                    ),
+                    page_span=(f"{record.page_span[0]}-{record.page_span[1]}" if record.page_span else "unknown"),
                     page_id=record.page + 1,
                     channels=",".join(sorted(candidate.channels)),
                     score=candidate.first_stage_score,
@@ -1269,13 +1263,9 @@ class ToolSearchSourceDocument:
                 "semantic_distance={semantic_distance}, bm25_score={bm25_score}, entity_score={entity_score:.2f}, "
                 "title={title}, main_function={function}".format(
                     semantic_distance=(
-                        f"{candidate.semantic_distance:.4f}"
-                        if candidate.semantic_distance is not None
-                        else "n/a"
+                        f"{candidate.semantic_distance:.4f}" if candidate.semantic_distance is not None else "n/a"
                     ),
-                    bm25_score=(
-                        f"{candidate.bm25_score:.4f}" if candidate.bm25_score is not None else "n/a"
-                    ),
+                    bm25_score=(f"{candidate.bm25_score:.4f}" if candidate.bm25_score is not None else "n/a"),
                     entity_score=candidate.entity_score,
                     title=record.passage_title or record.generated_role_name or "unknown",
                     function=record.main_function or record.section_purpose or "unknown",

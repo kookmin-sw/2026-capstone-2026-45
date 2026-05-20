@@ -1,7 +1,7 @@
 import json
 import re
 from dataclasses import dataclass
-from typing import Any, Sequence
+from typing import Any, Sequence, Iterable
 
 from bs4 import BeautifulSoup
 from bs4.element import Tag
@@ -219,7 +219,7 @@ async def run_table_retrieval_preflight(
 
 def build_table_retrieval_context(
     report: dict[str, Any],
-    source_pages: Sequence[PrefetchedPage],
+    source_pages: Iterable[PrefetchedPage],
 ) -> str:
     if not report.get("target_tables"):
         return ""
@@ -413,15 +413,10 @@ async def _inspect_candidate_pages(
 
 def _aggregate_table_coverage(
     profile: TableProfile,
-    page_coverages: Sequence[dict[str, Any]],
+    page_coverages: Iterable[dict[str, Any]],
 ) -> dict[str, Any]:
     matched_rows = _dedupe(
-        [
-            row
-            for coverage in page_coverages
-            for row in coverage.get("matched_rows", [])
-            if isinstance(row, str)
-        ]
+        [row for coverage in page_coverages for row in coverage.get("matched_rows", []) if isinstance(row, str)]
     )
     missing_rows = [row for row in profile.row_labels if row not in set(matched_rows)]
     total = len(profile.row_labels)

@@ -73,31 +73,19 @@ async def load_chat_message_all(db: AsyncSession, chat_id: int):
 
 
 async def save_chat_artifacts(db: AsyncSession, chat_id: int, hwp_file_id: UUID, pdf_file_id: UUID):
-    stmt = (
-        update(Chat)
-        .where(Chat.chat_id == chat_id)
-        .values(hwp_file_id=hwp_file_id, pdf_file_id=pdf_file_id)
-    )
+    stmt = update(Chat).where(Chat.chat_id == chat_id).values(hwp_file_id=hwp_file_id, pdf_file_id=pdf_file_id)
 
     await db.execute(stmt)
 
 
 async def update_chat_status(db: AsyncSession, chat_id: int, status: int):
-    stmt = (
-        update(Chat)
-        .where(Chat.chat_id == chat_id)
-        .values(status=status)
-    )
+    stmt = update(Chat).where(Chat.chat_id == chat_id).values(status=status)
 
     await db.execute(stmt)
 
 
 async def update_chat_stock_ticker(db: AsyncSession, chat_id: int, stock_ticker: str):
-    stmt = (
-        update(Chat)
-        .where(Chat.chat_id == chat_id)
-        .values(stock_ticker=stock_ticker)
-    )
+    stmt = update(Chat).where(Chat.chat_id == chat_id).values(stock_ticker=stock_ticker)
 
     await db.execute(stmt)
 

@@ -9,7 +9,7 @@ from typing import Any, Sequence
 from openai import AsyncOpenAI
 
 from llm2doc.api_facts.candidates import format_value
-from llm2doc.api_facts.models import FactCandidate, GenericCalculation, LabelMatch, MarketBar, TargetLabelRequirement
+from llm2doc.api_facts.models import FactCandidate, GenericCalculation, LabelMatch, TargetLabelRequirement
 
 
 MANUAL_ONLY_PATTERNS = [
@@ -80,7 +80,11 @@ async def match_label_with_optional_llm(
     local_match = match_label_to_candidates(requirement, candidates)
     if local_match.status != "missing":
         return local_match
-    if client is None or os.environ.get("API_FACTS_LLM_MATCHER_ENABLED", "").strip().lower() not in {"1", "true", "yes"}:
+    if client is None or os.environ.get("API_FACTS_LLM_MATCHER_ENABLED", "").strip().lower() not in {
+        "1",
+        "true",
+        "yes",
+    }:
         return local_match
 
     llm_match = await _llm_match_label(requirement, candidates, client=client)
@@ -121,7 +125,6 @@ def derive_from_label(
     calculation: GenericCalculation,
     candidates: Sequence[FactCandidate],
 ) -> LabelMatch | None:
-    base_requirement = requirement.model_copy(update={"label": calculation.base_label})
     series_candidates = [candidate for candidate in candidates if candidate.candidate_type == "timeseries_field"]
     base_candidate = _best_exact_match(calculation.base_label, series_candidates)
     if base_candidate is None:

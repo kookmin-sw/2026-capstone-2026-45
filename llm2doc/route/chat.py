@@ -148,9 +148,7 @@ async def create_chat_route(db: WithDB, thread_pool: WithThreadPool, body: Creat
 
 
 @router.post("/{chat_id}/query")
-async def follow_up_query_route(
-    db: WithDB, thread_pool: WithThreadPool, chat_id: int, body: FollowUpQueryRequest
-):
+async def follow_up_query_route(db: WithDB, thread_pool: WithThreadPool, chat_id: int, body: FollowUpQueryRequest):
     async with db.begin():
         try:
             chat = await db.get_one(Chat, chat_id)

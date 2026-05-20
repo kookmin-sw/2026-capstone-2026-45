@@ -51,11 +51,7 @@ def build_target_passage_plans(semantic_artifact: SemanticArtifact) -> list[dict
 
 def build_target_excluded_blocks(semantic_artifact: SemanticArtifact) -> list[dict[str, str]]:
     location_map = _build_block_location_map(semantic_artifact)
-    text_map = {
-        block.block_id: block.text
-        for page in semantic_artifact.canonical_pages
-        for block in page.blocks
-    }
+    text_map = {block.block_id: block.text for page in semantic_artifact.canonical_pages for block in page.blocks}
     excluded: list[dict[str, str]] = []
     for item in semantic_artifact.excluded_blocks:
         location = location_map.get(item.block_id)

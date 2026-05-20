@@ -56,6 +56,9 @@ max-line-length = 120
 [tool.ruff]
 line-length = 120
 
+[tool.ruff.lint]
+exclude = ["llm2doc/artifact/semantic/**"]
+
 [tool.pyright]
 typeCheckingMode = "basic"
 useLibraryCodeForTypes = false
@@ -89,3 +92,8 @@ explicit = true
 name = "paddlepaddle-cu129"
 url = "https://www.paddlepaddle.org.cn/packages/stable/cu129"
 explicit = true
+
+[dependency-groups]
+dev = [
+    "ruff>=0.15.13",
+]

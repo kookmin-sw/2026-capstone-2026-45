@@ -1,21 +1,18 @@
-import os
 import uuid
 import shutil
 import asyncio
 import fitz
 import logging
 
-from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated, Any
 from fastapi import APIRouter, File, UploadFile, HTTPException
 from fastapi.responses import FileResponse
-from sqlalchemy.exc import NoResultFound
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from pydantic import BaseModel
 
 from llm2doc.artifact.run import build_artifact
 from llm2doc.util import validate_type
-from llm2doc.dependency import WithDB, WithThreadPool
+from llm2doc.dependency import WithDB
 from llm2doc.entity import DocumentStatus, File as FileRow, Document, DocumentImage
 from llm2doc.dto.document import DocumentListEntry
 from llm2doc.repository.artifact import clear_artifacts

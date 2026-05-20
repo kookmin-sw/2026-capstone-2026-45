@@ -39,19 +39,15 @@ async def main():
         if option == 0:
             query = None
             source_docs = [mapping["financial2"]]
-            target_doc = mapping["financial1"]
         elif option == 1:
             query = "KMW 기업 보고서 작성해"
             source_docs = [mapping["financial2"], mapping["financial3"]]
-            target_doc = mapping["financial1"]
         elif option == 2:
             query = "삼성전자 관련 데일리 브리핑 작성해 (시장 전체 말고 삼성전자만)"
             source_docs = [mapping["financial3"]]
-            target_doc = mapping["financial2"]
         elif option == 3:
             query = "트럼프 관련 기사로 문서 작성해줘"
             source_docs = [mapping["news1"]]
-            target_doc = mapping["financial2"]
         else:
             raise ValueError(f"invalid {option=}")
 

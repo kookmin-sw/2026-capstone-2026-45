@@ -7,7 +7,9 @@ from bs4 import BeautifulSoup
 REGEX_RESULT_BLOCK_ID = re.compile(r"^(?:output|target)-page-(\d+)-block-(\d+)$")
 
 
-def refresh_final_render_payload(final_render: dict[str, Any], document_html: str) -> tuple[dict[str, Any], dict[str, int]]:
+def refresh_final_render_payload(
+    final_render: dict[str, Any], document_html: str
+) -> tuple[dict[str, Any], dict[str, int]]:
     """Update rendered block HTML from a generated <document> block.
 
     This is intended for debug runs where final HTML was post-processed after

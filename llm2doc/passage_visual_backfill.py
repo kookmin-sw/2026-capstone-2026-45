@@ -7,7 +7,7 @@ from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from llm2doc.artifact.semantic import SemanticArtifact, SemanticArtifactPipeline
+from llm2doc.artifact.semantic import SemanticArtifactPipeline
 from llm2doc.debug_trace import GenerationTracer
 from llm2doc.entity import Chat, ChatSource
 from llm2doc.repository.artifact import load_artifact
@@ -24,23 +24,19 @@ async def write_passage_visual_report_for_chat(engine: AsyncEngine, chat_id: int
             if chat is None:
                 raise ValueError(f"chat not found: {chat_id}")
 
-            source_doc_ids = list(
+            doc_ids = list(
                 (
                     await db.execute(
-                        select(ChatSource.doc_id)
-                        .where(ChatSource.chat_id == chat_id)
-                        .order_by(ChatSource.doc_id)
+                        select(ChatSource.doc_id).where(ChatSource.chat_id == chat_id).order_by(ChatSource.doc_id)
                     )
                 ).scalars()
             )
-            doc_ids = [chat.target_doc_id, *source_doc_ids]
             doc_names: dict[int, str] = {}
             for doc_id in doc_ids:
                 doc = await load_document(db, doc_id)
                 doc_names[doc_id] = doc.display_name
             semantic_artifacts = {
-                doc_id: await load_artifact(db, doc_id, SemanticArtifactPipeline)
-                for doc_id in doc_ids
+                doc_id: await load_artifact(db, doc_id, SemanticArtifactPipeline) for doc_id in doc_ids
             }
             missing = [doc_id for doc_id, artifact in semantic_artifacts.items() if artifact is None]
             if missing:
@@ -52,8 +48,7 @@ async def write_passage_visual_report_for_chat(engine: AsyncEngine, chat_id: int
                 image_paths_by_doc_id[doc_id] = [get_file_path(row.file_id) for row in image_rows]
 
     page_images_by_doc_id = {
-        doc_id: await asyncio.to_thread(_load_images, paths)
-        for doc_id, paths in image_paths_by_doc_id.items()
+        doc_id: await asyncio.to_thread(_load_images, paths) for doc_id, paths in image_paths_by_doc_id.items()
     }
 
     target_artifact = semantic_artifacts[doc_ids[0]]
@@ -61,20 +56,18 @@ async def write_passage_visual_report_for_chat(engine: AsyncEngine, chat_id: int
     documents = [
         PassageVisualDocument(
             role="target",
-            doc_id=doc_ids[0],
             display_name=doc_names[doc_ids[0]],
             semantic_artifact=target_artifact,
             page_images=page_images_by_doc_id.get(doc_ids[0], []),
         )
     ]
 
-    for doc_id in source_doc_ids:
+    for doc_id in doc_ids:
         artifact = semantic_artifacts[doc_id]
         assert artifact is not None
         documents.append(
             PassageVisualDocument(
                 role="source",
-                doc_id=doc_id,
                 display_name=doc_names[doc_id],
                 semantic_artifact=artifact,
                 page_images=page_images_by_doc_id.get(doc_id, []),

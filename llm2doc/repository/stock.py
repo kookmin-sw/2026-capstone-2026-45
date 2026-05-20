@@ -2,6 +2,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from llm2doc.entity.stock import Stock
 
+
 async def search_stock(db: AsyncSession, name: str | None = None, ticker: str | None = None) -> list[Stock]:
     if not name and not ticker:
         return []
@@ -21,7 +22,7 @@ async def search_stock(db: AsyncSession, name: str | None = None, ticker: str | 
         result = await db.execute(stmt)
         for s in result.scalars():
             stocks_dict[s.stock_ticker] = s
-        
+
         if not stocks_dict or (name not in [s.stock_name for s in stocks_dict.values()]):
             # Partial match for name
             stmt = select(Stock).where(Stock.stock_name.like(f"%{name}%")).limit(10)

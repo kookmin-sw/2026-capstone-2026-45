@@ -1,0 +1,17 @@
+{
+  "typeCheckingMode": "basic",
+  "include": [
+    "./*.py",
+    "./llm2doc"
+  ],
+  "exclude": [
+    "**/node_modules",
+    "**/__pycache__",
+    "**/.*",
+    ".venv",
+    ".env",
+    "venv",
+    "env",
+    "llm2doc/artifact/semantic"
+  ]
+}

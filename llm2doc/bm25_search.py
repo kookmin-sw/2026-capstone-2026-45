@@ -39,8 +39,7 @@ class BM25Hit:
 
 
 class BM25SearchClient(Protocol):
-    def search(self, query: str, docs: Sequence[str], top_k: int) -> list[BM25Hit]:
-        ...
+    def search(self, query: str, docs: Sequence[str], top_k: int) -> list[BM25Hit]: ...
 
 
 class LocalBM25SearchClient:
@@ -132,9 +131,7 @@ class LocalBM25SearchClient:
             doc_freq = self._doc_freq.get(token, 0)
             idf = math.log(1.0 + ((self._doc_count - doc_freq + 0.5) / (doc_freq + 0.5)))
             numerator = freq * (self.k1 + 1.0)
-            denominator = freq + self.k1 * (
-                1.0 - self.b + self.b * (doc_len / max(self._avg_doc_len, 1.0))
-            )
+            denominator = freq + self.k1 * (1.0 - self.b + self.b * (doc_len / max(self._avg_doc_len, 1.0)))
             score += idf * (numerator / max(denominator, 1e-9))
 
         return score

@@ -56,7 +56,9 @@ async def run_api_fact_pipeline(
     )
 
     if not requirements:
-        warnings.append("no_target_table_labels: API fact pipeline skipped because no target table labels were detected.")
+        warnings.append(
+            "no_target_table_labels: API fact pipeline skipped because no target table labels were detected."
+        )
     elif subject.stock_code is None:
         warnings.append("missing_stock_code: API facts skipped because no 6-digit stock code was found in the query.")
     else:

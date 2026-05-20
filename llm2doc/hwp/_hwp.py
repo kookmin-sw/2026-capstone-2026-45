@@ -324,7 +324,7 @@ class HwpFile:
                 if not (r_idx == rows - 1 and c_idx == cols - 1):
                     self._hwp.TableRightCell()
 
-    def act_write_image(self, image: Image.Image, treat_as_char: bool=False, fit: bool=False):
+    def act_write_image(self, image: Image.Image, treat_as_char: bool = False, fit: bool = False):
         """
         Insert image at current caret
         """

@@ -41,7 +41,7 @@ async def detect_company(query: str, history: list[MessageDict] | None = None) -
 
     response = await client.chat.completions.create(
         model=model,
-        messages=messages, # type: ignore
+        messages=messages,  # type: ignore
         response_format={"type": "json_object"},
     )
 

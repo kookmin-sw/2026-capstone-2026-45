@@ -3,8 +3,7 @@ import numpy as np
 import paddle
 import asyncio
 
-from typing import Awaitable, Any
-from concurrent.futures import Executor, Future
+from typing import Awaitable
 from paddleocr import TextDetection
 from paddlex.inference.models.text_detection.result import TextDetResult
 from tesserocr import OEM, PSM

@@ -5,7 +5,7 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
+from typing import Sequence, Any
 
 from PIL import Image
 
@@ -50,7 +50,7 @@ def _write_document_report(
     document: PassageVisualDocument,
 ) -> tuple[str, str]:
     artifact = document.semantic_artifact
-    passage_by_block: dict[str, object] = {}
+    passage_by_block: dict[str, Any] = {}
     for passage in artifact.passages:
         for block_id in passage.block_ids:
             passage_by_block[block_id] = passage
@@ -93,8 +93,7 @@ def _save_page_image(image: Image.Image, path: Path) -> None:
 
 def _render_index(page_links: Sequence[tuple[str, str]]) -> str:
     items = "\n".join(
-        f'<li><a href="{html.escape(Path(path).name)}">{html.escape(label)}</a></li>'
-        for label, path in page_links
+        f'<li><a href="{html.escape(Path(path).name)}">{html.escape(label)}</a></li>' for label, path in page_links
     )
     return f"""<!doctype html>
 <html>
@@ -125,9 +124,9 @@ def _render_page_section(
     image_rel: str,
     page_width: int,
     page_height: int,
-    blocks: Sequence[object],
-    passage_by_block: dict[str, object],
-    excluded_by_block: dict[str, object],
+    blocks: Sequence[Any],
+    passage_by_block: dict[str, Any],
+    excluded_by_block: dict[str, Any],
 ) -> str:
     passage_order: list[str] = []
     for block in blocks:
@@ -135,10 +134,7 @@ def _render_page_section(
         if passage is not None and passage.passage_id not in passage_order:
             passage_order.append(passage.passage_id)
 
-    color_by_passage = {
-        passage_id: _PALETTE[index % len(_PALETTE)]
-        for index, passage_id in enumerate(passage_order)
-    }
+    color_by_passage = {passage_id: _PALETTE[index % len(_PALETTE)] for index, passage_id in enumerate(passage_order)}
 
     overlay_html: list[str] = []
     for order, block in enumerate(blocks, start=1):
@@ -178,7 +174,7 @@ def _render_page_section(
         overlay_html.append(
             '<button class="{css_class}" style="{style}" title="{title}" '
             'data-info="{info}" onclick="showInfo(this)">'
-            '<span>{label}</span></button>'.format(
+            "<span>{label}</span></button>".format(
                 css_class=css_class,
                 style=html.escape(style, quote=True),
                 title=html.escape(tooltip, quote=True),
@@ -271,7 +267,7 @@ def _render_document(title: str, page_sections: Sequence[str]) -> str:
 """
 
 
-def _passage_payload(passage: object) -> dict[str, object]:
+def _passage_payload(passage: Any) -> dict[str, Any]:
     return {
         "type": "passage",
         "passage_id": passage.passage_id,
@@ -284,7 +280,7 @@ def _passage_payload(passage: object) -> dict[str, object]:
     }
 
 
-def _tooltip_for_block(block: object, passage: object | None, excluded: object | None) -> str:
+def _tooltip_for_block(block: Any, passage: Any | None, excluded: Any | None) -> str:
     if passage is not None:
         heading = f"{passage.passage_id} | {passage.title or '(untitled)'}"
     elif excluded is not None:

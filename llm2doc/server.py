@@ -2,9 +2,8 @@ import os
 
 from contextlib import asynccontextmanager
 from concurrent.futures import ThreadPoolExecutor
-from fastapi import FastAPI, APIRouter, Request, status
-from fastapi.responses import FileResponse, PlainTextResponse, JSONResponse
-from fastapi.exceptions import RequestValidationError
+from fastapi import FastAPI, APIRouter
+from fastapi.responses import FileResponse, PlainTextResponse
 from dotenv import load_dotenv
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import create_async_engine

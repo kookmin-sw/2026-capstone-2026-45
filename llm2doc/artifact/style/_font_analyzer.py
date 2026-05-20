@@ -202,7 +202,6 @@ def compute_font_match(
     assert img_mask.dtype == np.uint8
 
     H, W = img_mask.shape
-    STRUCTURE_WEIGHT = 0.5
 
     img_weight = (255 - img_mask).astype(np.float32) / 255.0
 

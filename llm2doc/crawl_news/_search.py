@@ -1,6 +1,5 @@
 import os
 import requests
-import html
 import dotenv
 
 from datetime import datetime

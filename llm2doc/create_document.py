@@ -1046,9 +1046,7 @@ async def write_document(
     return final_document_text
 
 
-async def _handle_extracting_company_info(
-    ctx: WriteContext, query: str | None, status: ChatStatus
-) -> ChatStatus:
+async def _handle_extracting_company_info(ctx: WriteContext, query: str | None, status: ChatStatus) -> ChatStatus:
     await ctx.append_trace(
         {
             "type": "extracting_company_info",
@@ -1098,9 +1096,7 @@ async def _handle_extracting_company_info(
             return ChatStatus.GENERATING_REPORT
         elif len(stocks) > 1:
             # Multiple matches
-            candidate_list = "\n".join(
-                [f"{i+1}. {s.stock_name} ({s.stock_ticker})" for i, s in enumerate(stocks)]
-            )
+            candidate_list = "\n".join([f"{i + 1}. {s.stock_name} ({s.stock_ticker})" for i, s in enumerate(stocks)])
             async with ctx.pipeline_ctx.with_db() as db:
                 await update_chat_status(db, ctx.chat_id, ChatStatus.AWAITING_USER_INPUT_COMPANY)
                 await append_chat_message(
@@ -1137,9 +1133,7 @@ async def _handle_extracting_company_info(
         return ChatStatus.AWAITING_USER_INPUT_COMPANY
 
 
-async def _handle_generating_report(
-    ctx: WriteContext, run_started: float, stock_ticker: str | None
-) -> None:
+async def _handle_generating_report(ctx: WriteContext, run_started: float, stock_ticker: str | None) -> None:
     await ctx.append_trace(
         {
             "type": "run_started",

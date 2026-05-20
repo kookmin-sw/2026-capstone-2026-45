@@ -1,7 +1,6 @@
 import os
 import uuid
 import shutil
-import logging
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from llm2doc.artifact.run import build_artifact

@@ -213,9 +213,7 @@ async def build_artifact(engine: AsyncEngine, doc_ids: Sequence[int]):
 
         required_artifacts = {pipeline.ARTIFACT_NAME for pipeline in PIPELINES}
         docs_missing_artifacts = [
-            doc_id
-            for doc_id, existing in zip(doc_ids, existing_artifacts)
-            if not required_artifacts.issubset(existing)
+            doc_id for doc_id, existing in zip(doc_ids, existing_artifacts) if not required_artifacts.issubset(existing)
         ]
 
         async with pipeline_ctx.with_db() as db:
