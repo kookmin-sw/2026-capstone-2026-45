@@ -1,5 +1,4 @@
-from __future__ import annotations
-
+import logging
 import json
 import zipfile
 from pathlib import Path
@@ -9,9 +8,50 @@ from xml.etree import ElementTree
 import requests
 
 
+logger = logging.Logger(__name__)
+
+
+def resolve_industry_code(code: str):
+    try:
+        int_code = int(code[:2])
+
+        if int_code == 1:
+            return "농업"
+        elif int_code == 2:
+            return "임업"
+        elif int_code == 3:
+            return "어업"
+        elif 5 <= int_code <= 8:
+            return "광업"
+        elif 10 <= int_code <= 34:
+            return "제조업"
+        elif 41 <= int_code <= 42:
+            return "건설업"
+        elif 45 <= int_code <= 47:
+            return "도소매업"
+        elif 49 <= int_code <= 52:
+            return "운수업"
+        elif int_code == 55:
+            return "숙박업"
+        elif int_code == 56:
+            return "음식점업"
+        elif 58 <= int_code <= 63:
+            return "정보통신업"
+        elif int_code == 64:
+            return "금융업"
+        elif int_code == 65:
+            return "보험업"
+        else:
+            return "기타"
+    except Exception:
+        logger.error("Failed to convert industry code", exc_info=True)
+        return "기타"
+
+
 class OpenDartProvider:
     CORP_CODE_URL = "https://opendart.fss.or.kr/api/corpCode.xml"
     FINANCIAL_STATEMENT_URL = "https://opendart.fss.or.kr/api/fnlttSinglAcntAll.json"
+    COMPANY_INFO_URL = "https://opendart.fss.or.kr/api/company.json"
 
     def __init__(self, api_key: str, *, cache_dir: str | Path = ".cache/api_facts/opendart", timeout: float = 15.0):
         self.api_key = api_key
@@ -28,6 +68,15 @@ class OpenDartProvider:
             return None
         corp_code = item.get("corp_code")
         return str(corp_code) if corp_code else None
+
+    def fetch_company_info(self, corp_code: str) -> dict[str, Any]:
+        return self._request_json(
+            self.COMPANY_INFO_URL,
+            {
+                "crtfc_key": self.api_key,
+                "corp_code": corp_code,
+            },
+        )
 
     def fetch_financial_statement(
         self,

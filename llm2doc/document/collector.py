@@ -3,7 +3,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
-from llm2doc.api_facts.providers.opendart import OpenDartProvider
+from llm2doc.api_facts.providers.opendart import OpenDartProvider, resolve_industry_code
 from llm2doc.api_facts.providers.public_stock_price import PublicStockPriceProvider
 from llm2doc.document.template1 import (
     CompanyProfile,
@@ -51,7 +51,10 @@ class Template1Collector:
         # 2. Fetch Financials
         corp_code = self.opendart.find_corp_code(stock_code)
         financial_rows: list[dict[str, Any]] = []
+        company_info: dict[str, Any] = {}
         if corp_code:
+            company_info = self.opendart.fetch_company_info(corp_code)
+
             # Fetch latest 3 years of annual reports
             current_year = publish_date.year
             for year in range(current_year - 1, current_year - 4, -1):
@@ -65,10 +68,14 @@ class Template1Collector:
                     break
 
         # 3. Build Components
+        sector = "섹터"
+        if company_info.get("induty_code"):
+            sector = resolve_industry_code(company_info["induty_code"])
+
         company = CompanyProfile(
             name=latest_bar.name if latest_bar and latest_bar.name else "Unknown",
             ticker=stock_code,
-            sector="섹터",  # Hardcoded per PLAN.md
+            sector=sector,
         )
 
         current_price = D(latest_bar.close_price) if latest_bar and latest_bar.close_price else D(0)
