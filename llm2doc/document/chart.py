@@ -34,8 +34,8 @@ def render_stock_comparison_chart(
     fig, ax = plt.subplots(figsize=(width_inch, height_inch), dpi=100)
 
     # Plot lines
-    ax.plot(common_dates, stock_norm, label="Stock", color="#e6194b", linewidth=2)
-    ax.plot(common_dates, kospi_norm, label="KOSPI", color="#4363d8", linewidth=1.5, linestyle="--")
+    ax.plot(common_dates, stock_norm, label="Stock", color="#e6194b", linewidth=2)  # type: ignore
+    ax.plot(common_dates, kospi_norm, label="KOSPI", color="#4363d8", linewidth=1.5, linestyle="--")  # type: ignore
 
     # Styling - Remove most labels as per user feedback "no text"
     # But keep it clean

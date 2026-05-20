@@ -344,7 +344,6 @@ class HwpFile:
         """
         Insert image at current caret
         """
-        import tempfile
         fd, path = tempfile.mkstemp(suffix=".png")
         try:
             os.close(fd)
