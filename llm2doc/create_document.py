@@ -1084,7 +1084,6 @@ async def _handle_extracting_company_info(ctx: WriteContext, query: str | None, 
             if len(stocks) == 1:
                 stock = stocks[0]
                 await update_chat_stock_ticker(db, ctx.chat_id, stock.stock_ticker)
-                await update_chat_status(db, ctx.chat_id, ChatStatus.GENERATING_REPORT)
                 await append_chat_message(
                     db,
                     ctx.chat_id,
@@ -1097,7 +1096,6 @@ async def _handle_extracting_company_info(ctx: WriteContext, query: str | None, 
                 candidate_list = "\n".join(
                     [f"{i + 1}. {s.stock_name} ({s.stock_ticker})" for i, s in enumerate(stocks)]
                 )
-                await update_chat_status(db, ctx.chat_id, ChatStatus.AWAITING_USER_INPUT_COMPANY)
                 await append_chat_message(
                     db,
                     ctx.chat_id,
@@ -1107,7 +1105,6 @@ async def _handle_extracting_company_info(ctx: WriteContext, query: str | None, 
                 return ChatStatus.AWAITING_USER_INPUT_COMPANY
             else:
                 # 0 matches
-                await update_chat_status(db, ctx.chat_id, ChatStatus.AWAITING_USER_INPUT_COMPANY)
                 await append_chat_message(
                     db,
                     ctx.chat_id,
@@ -1117,7 +1114,6 @@ async def _handle_extracting_company_info(ctx: WriteContext, query: str | None, 
                 return ChatStatus.AWAITING_USER_INPUT_COMPANY
         else:
             # No info found: wait for user input
-            await update_chat_status(db, ctx.chat_id, ChatStatus.AWAITING_USER_INPUT_COMPANY)
             await append_chat_message(
                 db,
                 ctx.chat_id,
@@ -1127,7 +1123,7 @@ async def _handle_extracting_company_info(ctx: WriteContext, query: str | None, 
             return ChatStatus.AWAITING_USER_INPUT_COMPANY
 
 
-async def _handle_generating_report(ctx: WriteContext, run_started: float, stock_ticker: str | None) -> None:
+async def _handle_generating_report(ctx: WriteContext, run_started: float) -> None:
     await ctx.append_trace(
         {
             "type": "run_started",
@@ -1138,12 +1134,16 @@ async def _handle_generating_report(ctx: WriteContext, run_started: float, stock
 
     # 1. Data Source: Use EXAMPLE_1 and inject stock details
     data = EXAMPLE_1.model_copy(deep=True)
-    if stock_ticker:
-        async with ctx.pipeline_ctx.with_db() as db:
-            stocks = await search_stock(db, ticker=stock_ticker)
-            if stocks:
-                data.company.name = stocks[0].stock_name
-                data.company.ticker = stocks[0].stock_ticker
+    async with ctx.pipeline_ctx.with_db() as db:
+        stock_ticker = (await db.get_one(Chat, ctx.chat_id)).stock_ticker
+
+        if stock_ticker is None:
+            raise ValueError(f"tried to generate report for {ctx.chat_id} when stock_ticker is None")
+
+        stocks = await search_stock(db, ticker=stock_ticker)
+        if stocks:
+            data.company.name = stocks[0].stock_name
+            data.company.ticker = stocks[0].stock_ticker
 
     # 2. HWP Filling & 3. PDF Conversion
     async with ctx.trace_step("generation", "generate_artifacts"):
@@ -1214,10 +1214,11 @@ async def create_document(
         if not chat:
             return
         status = ChatStatus(chat.status)
-        stock_ticker = chat.stock_ticker
 
     if status in (ChatStatus.EXTRACTING_COMPANY_INFO, ChatStatus.AWAITING_USER_INPUT_COMPANY):
         status = await _handle_extracting_company_info(ctx, query, status)
+        async with ctx.pipeline_ctx.with_db() as db:
+            await update_chat_status(db, ctx.chat_id, status)
 
     if status == ChatStatus.GENERATING_REPORT:
-        await _handle_generating_report(ctx, run_started, stock_ticker)
+        await _handle_generating_report(ctx, run_started)

@@ -26,7 +26,7 @@ def fill_template(output_path: str | list[str], template_id: int, data: BaseMode
     assert template_id == 1
     assert isinstance(data, Template1Data)
 
-    with HwpFile.open("data/template_1.hwp", debug=True) as hwp:
+    with HwpFile.open("data/template_1.hwp") as hwp:
         # Get shapes BEFORE replacing templates to ensure they haven't been deleted yet
         shape_heading = hwp.get_template_charshape("반복_본문_소제목")
         shape_content = hwp.get_template_charshape("반복_본문_내용")
