@@ -68,9 +68,9 @@ When you are ready, output ONLY a JSON object with the following structure:
     ]
 
     model = os.environ["OPENAI_MODEL"]
-    
-    # Tool Loop
-    for turn in range(10):  # Max 10 turns
+
+    # Tool Loop (max 100 turns)
+    for turn in range(100):
         await ctx.append_trace(
             {
                 "type": "narrative_generation_turn",

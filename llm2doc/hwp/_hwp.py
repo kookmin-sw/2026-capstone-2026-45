@@ -344,6 +344,12 @@ class HwpFile:
         """
         Insert image at current caret
         """
-        with tempfile.NamedTemporaryFile(suffix=".png") as f:
-            image.save(f.name)
-            self._hwp.insert_picture(f.name, sizeoption=3 if fit else 0, treat_as_char=treat_as_char)
+        import tempfile
+        fd, path = tempfile.mkstemp(suffix=".png")
+        try:
+            os.close(fd)
+            image.save(path)
+            self._hwp.insert_picture(path, sizeoption=3 if fit else 0, treat_as_char=treat_as_char)
+        finally:
+            if os.path.exists(path):
+                os.remove(path)

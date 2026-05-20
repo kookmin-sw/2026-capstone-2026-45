@@ -5,6 +5,7 @@ from pydantic import BaseModel
 
 from llm2doc.hwp import HwpFile
 from llm2doc.document.template1 import Template1Data
+from llm2doc.document.chart import render_stock_comparison_chart
 
 
 def format_date_dots(d: date) -> str:
@@ -83,7 +84,11 @@ def fill_template(output_path: str | list[str], template_id: int, data: BaseMode
             "반복_본문_소제목": None,
             "반복_본문_내용": None,
             "기타본문": "",
-            "주가지수그래프": "",
+            "주가지수그래프": lambda h: h.act_write_image(
+                render_stock_comparison_chart(data.chart_data, data.kospi_data),
+                treat_as_char=True,
+                fit=False,
+            ),
         }
 
         # --- Table Text Template Mappings ---

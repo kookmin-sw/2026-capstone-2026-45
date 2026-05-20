@@ -125,6 +125,7 @@ class Template1Collector:
             market_pe_ratio=D(-1),
         )
 
+        chart_days = 120
         return Template1Data(
             header=ReportHeader(
                 publish_date=publish_date,
@@ -137,7 +138,10 @@ class Template1Collector:
             valuation=valuation,
             market_data=market_data,
             performance=performance,
-            chart_data={_parse_bar_date(b.date): D(b.close_price or 0) for b in reversed(bars[:30])},
+            chart_data={_parse_bar_date(b.date): D(b.close_price or 0) for b in reversed(bars[:chart_days])},
+            kospi_data={
+                _parse_bar_date(b.date): D(b.close_price or 0) for b in reversed(kospi_bars[:chart_days])
+            },
             body_sections=[],
             financial_summary=financial_summary,
         )
