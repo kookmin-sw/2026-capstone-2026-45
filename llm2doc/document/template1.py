@@ -131,7 +131,9 @@ class Template1Data(BaseModel):
     performance: StockPerformance
     """기간별 절대/상대 주가 수익률"""
     chart_data: dict[date, Decimal]
-    """주가지수 그래프 렌더링을 위한 일자별 주가 시계열 데이터"""
+    """주가 그래프 렌더링을 위한 일자별 주가 시계열 데이터"""
+    kospi_data: dict[date, Decimal]
+    """코스피 지수 그래프 렌더링을 위한 일자별 지수 시계열 데이터"""
     body_sections: list[ReportBodySection]
     """본문의 소제목과 내용이 반복되는 섹션 리스트"""
     financial_summary: FinancialStatementSummary
@@ -181,6 +183,7 @@ EXAMPLE_1 = Template1Data(
         relative_12m=D(20.0),
     ),
     chart_data={date(2030, 5, 13): D(248000), date(2030, 5, 14): D(249500), date(2030, 5, 15): D(250000)},
+    kospi_data={date(2030, 5, 13): D(3400), date(2030, 5, 14): D(3450), date(2030, 5, 15): D(3500.50)},
     body_sections=[
         ReportBodySection(
             heading="제목1",

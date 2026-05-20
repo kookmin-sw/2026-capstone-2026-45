@@ -14,7 +14,7 @@ from .news import News
 from .stock import Stock
 
 
-DB_SCHEMA_VERSION = 10
+DB_SCHEMA_VERSION = 11
 
 
 async def create_schema(conn: AsyncConnection):

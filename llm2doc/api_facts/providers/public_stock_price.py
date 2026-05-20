@@ -9,7 +9,8 @@ from llm2doc.api_facts.models import MarketBar
 
 
 class PublicStockPriceProvider:
-    BASE_URL = "https://apis.data.go.kr/1160100/service/GetStockSecuritiesInfoService/getStockPriceInfo"
+    STOCK_URL = "https://apis.data.go.kr/1160100/service/GetStockSecuritiesInfoService/getStockPriceInfo"
+    INDEX_URL = "https://apis.data.go.kr/1160100/service/GetMarketIndexInfoService/getStockMarketIndex"
 
     def __init__(self, service_key: str, *, timeout: float = 15.0):
         self.service_key = service_key
@@ -17,14 +18,32 @@ class PublicStockPriceProvider:
 
     def fetch_bar(self, *, stock_code: str, base_date: date) -> MarketBar | None:
         payload = self._request_json(
+            self.STOCK_URL,
             {
                 "serviceKey": self.service_key,
                 "resultType": "json",
-                "numOfRows": "10",
+                "numOfRows": "1000",
                 "pageNo": "1",
                 "likeSrtnCd": stock_code,
                 "basDt": base_date.strftime("%Y%m%d"),
-            }
+            },
+        )
+        item = _first_item(payload)
+        if item is None:
+            return None
+        return item_to_market_bar(item)
+
+    def fetch_index_bar(self, *, index_name: str, base_date: date) -> MarketBar | None:
+        payload = self._request_json(
+            self.INDEX_URL,
+            {
+                "serviceKey": self.service_key,
+                "resultType": "json",
+                "numOfRows": "1000",
+                "pageNo": "1",
+                "idxNm": index_name,
+                "basDt": base_date.strftime("%Y%m%d"),
+            },
         )
         item = _first_item(payload)
         if item is None:
@@ -39,32 +58,72 @@ class PublicStockPriceProvider:
         max_calendar_days: int = 120,
         stop_after_records: int | None = None,
     ) -> list[MarketBar]:
-        bars: list[MarketBar] = []
-        seen_dates: set[str] = set()
-        for day_offset in range(max_calendar_days):
-            current_date = end_date - timedelta(days=day_offset)
-            bar = self.fetch_bar(stock_code=stock_code, base_date=current_date)
-            if bar is None or bar.date in seen_dates:
-                continue
-            seen_dates.add(bar.date)
-            bars.append(bar)
-            if stop_after_records is not None and len(bars) >= stop_after_records:
-                break
+        begin_date = end_date - timedelta(days=max_calendar_days - 1)
+        payload = self._request_json(
+            self.STOCK_URL,
+            {
+                "serviceKey": self.service_key,
+                "resultType": "json",
+                "numOfRows": str(max_calendar_days),
+                "pageNo": "1",
+                "likeSrtnCd": stock_code,
+                "beginBasDt": begin_date.strftime("%Y%m%d"),
+                "endBasDt": end_date.strftime("%Y%m%d"),
+            },
+        )
+        items = _get_items(payload)
+        bars = [item_to_market_bar(item) for item in items]
+        # Sort descending by date (latest first)
+        bars.sort(key=lambda x: x.date, reverse=True)
+
+        if stop_after_records is not None:
+            return bars[:stop_after_records]
         return bars
 
-    def _request_json(self, params: dict[str, Any]) -> dict[str, Any]:
-        response = requests.get(self.BASE_URL, params=params, timeout=self.timeout)
+    def scan_index_bars(
+        self,
+        *,
+        index_name: str,
+        end_date: date,
+        max_calendar_days: int = 120,
+        stop_after_records: int | None = None,
+    ) -> list[MarketBar]:
+        begin_date = end_date - timedelta(days=max_calendar_days - 1)
+        payload = self._request_json(
+            self.INDEX_URL,
+            {
+                "serviceKey": self.service_key,
+                "resultType": "json",
+                "numOfRows": str(max_calendar_days),
+                "pageNo": "1",
+                "idxNm": index_name,
+                "beginBasDt": begin_date.strftime("%Y%m%d"),
+                "endBasDt": end_date.strftime("%Y%m%d"),
+            },
+        )
+        items = _get_items(payload)
+        bars = [item_to_market_bar(item) for item in items]
+        # Sort descending by date (latest first)
+        bars.sort(key=lambda x: x.date, reverse=True)
+
+        if stop_after_records is not None:
+            return bars[:stop_after_records]
+        return bars
+
+    def _request_json(self, url: str, params: dict[str, Any]) -> dict[str, Any]:
+        response = requests.get(url, params=params, timeout=self.timeout)
         response.raise_for_status()
         payload = response.json()
         return payload if isinstance(payload, dict) else {}
 
 
 def item_to_market_bar(item: dict[str, Any]) -> MarketBar:
+    name = str(item.get("itmsNm") or item.get("idxNm") or "") or None
     return MarketBar(
         date=str(item.get("basDt") or ""),
         stock_code=str(item.get("srtnCd") or ""),
-        name=str(item.get("itmsNm") or "") or None,
-        open_price=_parse_int(item.get("mkp")),
+        name=name,
+        open_price=_parse_int(item.get("mkp") or item.get("clpr")), # Index might only have clpr
         high_price=_parse_int(item.get("hipr")),
         low_price=_parse_int(item.get("lopr")),
         close_price=_parse_int(item.get("clpr")),
@@ -85,14 +144,19 @@ def parse_date(value: str | None) -> date:
 
 
 def _first_item(payload: dict[str, Any]) -> dict[str, Any] | None:
+    items = _get_items(payload)
+    return items[0] if items else None
+
+
+def _get_items(payload: dict[str, Any]) -> list[dict[str, Any]]:
     body = payload.get("response", {}).get("body", {}) if isinstance(payload.get("response"), dict) else {}
-    items = body.get("items", {}) if isinstance(body, dict) else {}
-    item = items.get("item") if isinstance(items, dict) else None
+    items_container = body.get("items", {}) if isinstance(body, dict) else {}
+    item = items_container.get("item") if isinstance(items_container, dict) else None
     if isinstance(item, list):
-        return item[0] if item and isinstance(item[0], dict) else None
+        return [i for i in item if isinstance(i, dict)]
     if isinstance(item, dict):
-        return item
-    return None
+        return [item]
+    return []
 
 
 def _parse_int(value: Any) -> int | None:

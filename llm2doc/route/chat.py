@@ -109,13 +109,14 @@ async def create_chat_route(db: WithDB, thread_pool: WithThreadPool, body: Creat
     display_name = body.query.strip()[:32].strip()
 
     async with db.begin():
-        all_exists = await check_document_exists(db, body.source_docs)
-        if not all_exists:
-            raise HTTPException(404, "document not found")
+        if body.source_docs:
+            all_exists = await check_document_exists(db, body.source_docs)
+            if not all_exists:
+                raise HTTPException(404, "document not found")
 
-        all_ready = await is_all_documents_completed(db, body.source_docs)
-        if not bool(all_ready):
-            raise HTTPException(400, "document not ready")
+            all_ready = await is_all_documents_completed(db, body.source_docs)
+            if not bool(all_ready):
+                raise HTTPException(400, "document not ready")
 
         chat_id = await create_chat(
             db,

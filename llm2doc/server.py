@@ -17,7 +17,7 @@ from llm2doc.route.image import router as image
 
 def create_db_engine():
     db_url = os.environ.get("DB_URL", "sqlite+aiosqlite:///file/db.sqlite3")
-    engine = create_async_engine(db_url, echo=True)
+    engine = create_async_engine(db_url, echo=False)
 
     if "sqlite" in db_url:
 

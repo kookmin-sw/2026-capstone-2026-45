@@ -1,0 +1,193 @@
+import logging
+import asyncio
+import tempfile
+import os
+
+from llm2doc.context.write import WriteContext
+from llm2doc.entity.chat import Chat, ChatStatus
+from llm2doc.repository.chat import update_chat_status
+
+from llm2doc.document.collector import Template1Collector
+from llm2doc.document.evidence import EvidenceManager
+from llm2doc.document.step_select_company import step_resolve_company_for_chat
+from llm2doc.document.step_write import step_generate_report_narrative
+from llm2doc.template._fill import fill_template
+from llm2doc.repository.news import add_news_meta
+from llm2doc.crawl_news._search import search_naver_news
+
+logger = logging.getLogger(__name__)
+
+
+async def run_orchestrator(ctx: WriteContext, query: str | None):
+    """
+    Main entry point for document orchestration.
+    Dispatches steps based on current chat status.
+    """
+    async with ctx.pipeline_ctx.with_db() as db:
+        chat = await db.get(Chat, ctx.chat_id)
+        if not chat:
+            return
+        status = ChatStatus(chat.status)
+
+    if status in (ChatStatus.EXTRACTING_COMPANY_INFO, ChatStatus.AWAITING_USER_INPUT_COMPANY):
+        new_status = await step_resolve_company_for_chat(ctx, query, status)
+        async with ctx.pipeline_ctx.with_db() as db:
+            await update_chat_status(db, ctx.chat_id, new_status)
+            await db.commit()
+        status = new_status
+
+    if status == ChatStatus.GENERATING_REPORT:
+        # Fetch Ticker again (it might have been updated in the previous step)
+        async with ctx.pipeline_ctx.with_db() as db:
+            chat = await db.get(Chat, ctx.chat_id)
+            if chat is None or chat.stock_ticker is None:
+                raise ValueError(f"stock_ticker missing for chat {ctx.chat_id}")
+            stock_ticker = chat.stock_ticker
+
+        if ctx.template_id == 1:
+            await step_run_template1_pipeline(ctx, stock_ticker)
+        else:
+            # Future templates can be added here
+            logger.warning(f"No pipeline implemented for template_id={ctx.template_id}")
+
+
+async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str):
+    """
+    The full generation pipeline for Template-1 reports.
+    """
+    await ctx.append_trace(
+        {
+            "type": "run_started",
+            "component": "step_run_template1_pipeline",
+            "template_id": ctx.template_id,
+        }
+    )
+
+    # 1. Collect Numerical Data
+    await ctx.append_trace(
+        {
+            "type": "collecting_numerical_data",
+            "component": "step_run_template1_pipeline",
+            "ticker": stock_ticker,
+        }
+    )
+    collector = Template1Collector()
+    data = await asyncio.to_thread(collector.collect, stock_code=stock_ticker)
+    ctx.trace_file("output/template1_data_initial.json", data.model_dump(mode="json"))
+    logger.info("Numerical data collected.")
+
+    # 2. Index Evidence
+    await ctx.append_trace(
+        {
+            "type": "indexing_evidence_started",
+            "component": "step_run_template1_pipeline",
+            "doc_count": len(ctx.source_doc_ids),
+        }
+    )
+    evidence_manager = EvidenceManager(ctx=ctx)
+    async with ctx.pipeline_ctx.with_db() as db:
+        # Index Documents
+        for doc_id in ctx.source_doc_ids:
+            await evidence_manager.sync_document(db, doc_id, stock_ticker)
+
+        # Index News
+        try:
+            await ctx.append_trace(
+                {
+                    "type": "searching_news",
+                    "component": "step_run_template1_pipeline",
+                    "ticker": stock_ticker,
+                }
+            )
+            news_items = await search_naver_news(query=data.company.name, limit=100)
+
+            await ctx.append_trace(
+                {
+                    "type": "indexing_news",
+                    "component": "step_run_template1_pipeline",
+                    "news_count": len(news_items),
+                }
+            )
+            saved_news = []
+            for item in news_items:
+                news_entity = await add_news_meta(db, item)
+                saved_news.append(news_entity)
+
+            await evidence_manager.sync_news(stock_ticker, saved_news)
+        except Exception as e:
+            logger.warning(f"Failed to index news: {e}")
+
+    await ctx.append_trace(
+        {
+            "type": "indexing_evidence_completed",
+            "component": "step_run_template1_pipeline",
+        }
+    )
+
+    # 3. Generate Narrative
+    await ctx.append_trace(
+        {
+            "type": "generating_narrative",
+            "component": "step_run_template1_pipeline",
+        }
+    )
+    async with ctx.pipeline_ctx.with_db() as db:
+        title, body_sections = await step_generate_report_narrative(
+            ctx=ctx,
+            db=db,
+            ticker=stock_ticker,
+            company_name=data.company.name,
+            doc_ids=ctx.source_doc_ids,
+        )
+        data.header.title = title
+        data.body_sections = body_sections
+        ctx.trace_file("output/template1_data_final.json", data.model_dump(mode="json"))
+
+    # 4. Fill Template
+    await ctx.append_trace(
+        {
+            "type": "filling_template",
+            "component": "step_run_template1_pipeline",
+            "template_id": 1,
+        }
+    )
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        hwp_path = os.path.join(tmp_dir, "output.hwp")
+        pdf_path = os.path.join(tmp_dir, "output.pdf")
+
+        await asyncio.to_thread(fill_template, [hwp_path, pdf_path], 1, data)
+
+        # Persistence
+        await ctx.append_trace(
+            {
+                "type": "saving_artifacts",
+                "component": "step_run_template1_pipeline",
+            }
+        )
+        from llm2doc.repository.file import create_file
+        from llm2doc.repository.chat import save_chat_artifacts, update_chat_status
+
+        async with ctx.pipeline_ctx.with_db() as db:
+            def open_file(p): return open(p, "rb")
+            hwp_file_io = await asyncio.to_thread(open_file, hwp_path)
+            pdf_file_io = await asyncio.to_thread(open_file, pdf_path)
+
+            try:
+                hwp_file = await create_file(db, hwp_file_io, mime_type="application/x-hwp", extension=".hwp")
+                pdf_file = await create_file(db, pdf_file_io, mime_type="application/pdf", extension=".pdf")
+
+                await save_chat_artifacts(db, ctx.chat_id, hwp_file.file_id, pdf_file.file_id)
+                await update_chat_status(db, ctx.chat_id, ChatStatus.COMPLETED)
+                await db.commit()
+            finally:
+                hwp_file_io.close()
+                pdf_file_io.close()
+
+    await ctx.append_trace(
+        {
+            "type": "run_completed",
+            "component": "step_run_template1_pipeline",
+            "template_id": ctx.template_id,
+        }
+    )
