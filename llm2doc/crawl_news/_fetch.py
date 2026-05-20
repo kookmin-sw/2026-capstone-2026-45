@@ -47,10 +47,7 @@ async def fetch_page_with_proxy(url: str):
         response.raise_for_status()
         text = await response.text()
 
-    with open("debug_html.html", "wt", encoding="utf-8") as f:
-        f.write(text)
-
-    return response.text
+    return text
 
 
 def parse_naver_news(html: str):
