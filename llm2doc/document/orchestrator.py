@@ -71,6 +71,7 @@ async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str):
     )
     collector = Template1Collector()
     data = await asyncio.to_thread(collector.collect, stock_code=stock_ticker)
+    ctx.trace_file("output/template1_data_initial.json", data.model_dump(mode="json"))
     logger.info("Numerical data collected.")
 
     # 2. Index Evidence
@@ -138,6 +139,7 @@ async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str):
         )
         data.header.title = title
         data.body_sections = body_sections
+        ctx.trace_file("output/template1_data_final.json", data.model_dump(mode="json"))
 
     # 4. Fill Template
     await ctx.append_trace(

@@ -127,6 +127,17 @@ class ResearcherTools:
             # Sort by RRF score
             sorted_ids = sorted(scores.keys(), key=lambda x: scores[x], reverse=True)
 
+            self.ctx.trace_file(
+                f"search/hybrid_search_fusion.json",
+                {
+                    "query": query,
+                    "vector_count": len(v_ids[0]) if v_ids else 0,
+                    "bm25_count": len(bm25_hits),
+                    "fused_count": len(sorted_ids),
+                    "top_scores": {rid: scores[rid] for rid in sorted_ids[:10]},
+                },
+            )
+
             output = []
             for rid in sorted_ids[:12]:
                 output.append(doc_map[rid])

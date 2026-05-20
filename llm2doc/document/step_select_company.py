@@ -48,6 +48,15 @@ async def step_resolve_company_for_chat(ctx: WriteContext, query: str | None, st
 
     info = await detect_company(query or "", history=history)
 
+    ctx.trace_file(
+        "output/company_detection.json",
+        {
+            "query": query,
+            "detected": info.model_dump(mode="json"),
+            "history_count": len(history),
+        },
+    )
+
     await ctx.append_trace(
         {
             "type": "company_detection_result",

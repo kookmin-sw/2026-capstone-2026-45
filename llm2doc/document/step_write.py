@@ -62,6 +62,8 @@ When you are ready, output ONLY a JSON object with the following structure:
 }}
 """.strip()
 
+    ctx.trace_file("llm/narrative_system_prompt.txt", system_prompt)
+
     messages = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": f"Write a research report for {company_name} ({ticker}) based on available evidence."},
@@ -86,7 +88,10 @@ When you are ready, output ONLY a JSON object with the following structure:
         )
 
         message = response.choices[0].message
-        messages.append(message) # type: ignore
+        messages.append(message)  # type: ignore
+
+        # Log Model Output to trace_file
+        ctx.trace_file(f"llm/narrative_turn_{turn + 1}_response.json", message.model_dump(mode="json"))
 
         if not message.tool_calls:
             break
@@ -106,6 +111,7 @@ When you are ready, output ONLY a JSON object with the following structure:
                     }
                 )
                 result = await tools.search_evidence(args["query"])
+                ctx.trace_file(f"llm/narrative_turn_{turn + 1}_tool_search_evidence.json", json.loads(result))
                 messages.append(
                     {
                         "role": "tool",
@@ -124,6 +130,7 @@ When you are ready, output ONLY a JSON object with the following structure:
                     }
                 )
                 result = await tools.fetch_content(args["source_id"])
+                ctx.trace_file(f"llm/narrative_turn_{turn + 1}_tool_fetch_content.txt", result)
                 messages.append(
                     {
                         "role": "tool",
@@ -146,6 +153,7 @@ When you are ready, output ONLY a JSON object with the following structure:
             json_str = last_content.strip()
             
         result_json = json.loads(json_str)
+        ctx.trace_file("llm/narrative_parsed_result.json", result_json)
         title = result_json.get("title", f"{company_name} 리포트")
         body_sections = [
             ReportBodySection(heading=s["heading"], content=s["content"])
