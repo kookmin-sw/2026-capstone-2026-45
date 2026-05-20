@@ -128,7 +128,7 @@ class ResearcherTools:
             sorted_ids = sorted(scores.keys(), key=lambda x: scores[x], reverse=True)
 
             self.ctx.trace_file(
-                f"search/hybrid_search_fusion.json",
+                "search/hybrid_search_fusion.json",
                 {
                     "query": query,
                     "vector_count": len(v_ids[0]) if v_ids else 0,
@@ -188,7 +188,7 @@ class ResearcherTools:
                 # Update DB
                 news.content = content
                 news.fetched_at = datetime.now()
-                await self.db.commit()
+                await self.db.flush([news])
 
                 return content
 
