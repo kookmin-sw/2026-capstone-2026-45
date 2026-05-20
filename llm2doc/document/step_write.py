@@ -1,6 +1,7 @@
 import os
 import json
 import logging
+from datetime import datetime
 from typing import Sequence, Tuple, List
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,8 +30,11 @@ async def step_generate_report_narrative(
     tools = ResearcherTools(db, ticker, doc_ids)
     tool_definitions = tools.get_tool_definitions()
 
+    date_fmt = datetime.now().strftime("%Y-%m-%d")
+
     system_prompt = f"""
 You are a professional equity researcher.
+Today is {date_fmt}.
 Your task is to write the narrative sections of an investment report for {company_name} ({ticker}).
 
 You MUST use the provided tools to search for evidence and fetch full content when needed.
