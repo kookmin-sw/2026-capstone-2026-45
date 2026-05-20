@@ -19,19 +19,28 @@ from llm2doc.artifact.style import StyleArtifact, StyleArtifactPipeline
 from llm2doc.artifact.semantic import SemanticArtifact, SemanticArtifactPipeline
 from llm2doc.artifact.run import build_artifact, get_or_build_artifact
 from llm2doc.context.write import WriteContext
-from llm2doc.entity.message import MessageDepth
+from llm2doc.entity.message import Message, MessageDepth
 from llm2doc.number_guard import build_number_guard_report, extract_source_evidence_text, sanitize_unsupported_numbers
 from llm2doc.passage_plan import build_target_passage_prompt_context
 from llm2doc.passage_visual_report import PassageVisualDocument, write_passage_visual_report
+from llm2doc.entity.chat import Chat, ChatStatus
 from llm2doc.render_image import render_document, render_page, RenderedPage
 from llm2doc.table_retrieval import run_table_retrieval_preflight
 from llm2doc.tool_fetch_source_document import ToolFetchSourceDocument
 from llm2doc.tool_search_source_document import ToolSearchSourceDocument
 from llm2doc.repository.document import load_document, load_document_image_all
 from llm2doc.repository.file import get_file_path, create_file
-from llm2doc.repository.chat import save_chat_artifacts
+from llm2doc.repository.chat import (
+    save_chat_artifacts,
+    update_chat_status,
+    update_chat_metadata,
+    append_chat_message,
+)
 from llm2doc.template._fill import fill_template
 from llm2doc.template._template_1 import EXAMPLE_1
+from llm2doc.company_detection import detect_company, MessageDict
+from llm2doc.repository.stock import search_stock
+from sqlalchemy import select
 
 
 def env_flag_enabled(name: str, default: bool = True) -> bool:
@@ -1024,7 +1033,7 @@ async def write_document(
         for tool_call in pending_calls:
             if tool_call.type != "function":
                 continue
-            
+
             await ctx.append_trace(
                 {
                     "type": "tool_requested",
@@ -1107,28 +1116,115 @@ async def write_document(
     return final_document_text
 
 
-async def create_document(
-    ctx: WriteContext,
-    query: str | None,
-):
-    """문서 생성부터 결과 HWP/PDF 저장까지 수행한다."""
-    run_started = time.perf_counter()
-    if query is None:
-        query = "소스 문서 내용을 기반으로 작성해줘."
+async def _handle_extracting_company_info(
+    ctx: WriteContext, query: str | None, status: ChatStatus, metadata: dict[str, Any]
+) -> ChatStatus:
+    await ctx.append_trace(
+        {
+            "type": "extracting_company_info",
+            "component": "create_document",
+            "query": query,
+            "status": status.name,
+        }
+    )
 
-    await ctx.append_message(MessageDepth.USER, query, is_markdown=True)
+    # Load history (last 10 messages)
+    history: list[MessageDict] = []
+    async with ctx.pipeline_ctx.with_db() as db:
+        stmt = (
+            select(Message)
+            .where(
+                Message.chat_id == ctx.chat_id,
+                Message.depth < MessageDepth.THRESHOLD_VISIBLE_DEFAULT,
+            )
+            .order_by(Message.message_id.desc())
+            .limit(10)
+        )
+        result = await db.execute(stmt)
+        msgs = list(result.scalars().all())
+        msgs.reverse()
+        for m in msgs:
+            role = "user" if m.depth == MessageDepth.USER else "assistant"
+            history.append({"role": role, "content": m.content_text})
 
+    info = await detect_company(query or "", history=history)
+
+    if info.company_name or info.ticker:
+        async with ctx.pipeline_ctx.with_db() as db:
+            stocks = await search_stock(db, name=info.company_name, ticker=info.ticker)
+
+        if len(stocks) == 1:
+            stock = stocks[0]
+            metadata.update({"company_name": stock.stock_name, "ticker": stock.stock_ticker})
+            async with ctx.pipeline_ctx.with_db() as db:
+                await update_chat_metadata(db, ctx.chat_id, metadata)
+                await update_chat_status(db, ctx.chat_id, ChatStatus.GENERATING_REPORT)
+                await append_chat_message(
+                    db,
+                    ctx.chat_id,
+                    MessageDepth.ASSISTANT,
+                    f"기업 {stock.stock_name} ({stock.stock_ticker})에 대해 리포트를 작성할게요.",
+                )
+                await db.commit()
+            return ChatStatus.GENERATING_REPORT
+        elif len(stocks) > 1:
+            # Multiple matches
+            candidate_list = "\n".join(
+                [f"{i+1}. {s.stock_name} ({s.stock_ticker})" for i, s in enumerate(stocks)]
+            )
+            async with ctx.pipeline_ctx.with_db() as db:
+                await update_chat_status(db, ctx.chat_id, ChatStatus.AWAITING_USER_INPUT_COMPANY)
+                await append_chat_message(
+                    db,
+                    ctx.chat_id,
+                    MessageDepth.ASSISTANT,
+                    f"여러 개의 기업이 검색되었습니다. 하나를 선택해주세요:\n{candidate_list}",
+                )
+                await db.commit()
+            return ChatStatus.AWAITING_USER_INPUT_COMPANY
+        else:
+            # 0 matches
+            async with ctx.pipeline_ctx.with_db() as db:
+                await update_chat_status(db, ctx.chat_id, ChatStatus.AWAITING_USER_INPUT_COMPANY)
+                await append_chat_message(
+                    db,
+                    ctx.chat_id,
+                    MessageDepth.ASSISTANT,
+                    "검색된 기업이 없습니다. 기업명이나 종목코드를 정확히 입력해주세요.",
+                )
+                await db.commit()
+            return ChatStatus.AWAITING_USER_INPUT_COMPANY
+    else:
+        # No info found: wait for user input
+        async with ctx.pipeline_ctx.with_db() as db:
+            await update_chat_status(db, ctx.chat_id, ChatStatus.AWAITING_USER_INPUT_COMPANY)
+            await append_chat_message(
+                db,
+                ctx.chat_id,
+                MessageDepth.ASSISTANT,
+                "기업명/종목코드를 감지할 수 없어요. 다시 입력해주세요.",
+            )
+            await db.commit()
+        return ChatStatus.AWAITING_USER_INPUT_COMPANY
+
+
+async def _handle_generating_report(
+    ctx: WriteContext, run_started: float, metadata: dict[str, Any]
+) -> None:
     await ctx.append_trace(
         {
             "type": "run_started",
             "component": "create_document",
-            "query": query,
             "template_id": ctx.template_id,
         }
     )
 
-    # 1. Data Source: Use hardcoded EXAMPLE_1 for now
-    data = EXAMPLE_1
+    # 1. Data Source: Use EXAMPLE_1 and inject metadata
+    data = EXAMPLE_1.model_copy(deep=True)
+    if metadata.get("company_name"):
+        data.company.name = metadata["company_name"]
+    if metadata.get("ticker"):
+        data.company.ticker = metadata["ticker"]
 
     # 2. HWP Filling & 3. PDF Conversion
     async with ctx.trace_step("generation", "generate_artifacts"):
@@ -1136,9 +1232,19 @@ async def create_document(
             hwp_path = os.path.join(tmp_dir, "output.hwp")
             pdf_path = os.path.join(tmp_dir, "output.pdf")
 
-            # fill_template currently uses data/template_1.hwp hardcoded
-            # It can take a list of paths to save as
-            await asyncio.to_thread(fill_template, [hwp_path, pdf_path], ctx.template_id, data)
+            try:
+                await asyncio.to_thread(fill_template, [hwp_path, pdf_path], ctx.template_id, data)
+            except Exception as e:
+                async with ctx.pipeline_ctx.with_db() as db:
+                    await update_chat_status(db, ctx.chat_id, ChatStatus.FAILED)
+                    await append_chat_message(
+                        db,
+                        ctx.chat_id,
+                        MessageDepth.ASSISTANT,
+                        f"리포트 생성 중 오류가 발생했습니다: {str(e)}",
+                    )
+                    await db.commit()
+                raise
 
             # 4. Artifact Persistence
             async with ctx.pipeline_ctx.with_db() as db:
@@ -1150,14 +1256,12 @@ async def create_document(
                 pdf_file_io = await asyncio.to_thread(open_file, pdf_path)
 
                 try:
-                    hwp_file = await create_file(
-                        db, hwp_file_io, mime_type="application/x-hwp", extension=".hwp"
-                    )
-                    pdf_file = await create_file(
-                        db, pdf_file_io, mime_type="application/pdf", extension=".pdf"
-                    )
+                    hwp_file = await create_file(db, hwp_file_io, mime_type="application/x-hwp", extension=".hwp")
+                    pdf_file = await create_file(db, pdf_file_io, mime_type="application/pdf", extension=".pdf")
 
                     await save_chat_artifacts(db, ctx.chat_id, hwp_file.file_id, pdf_file.file_id)
+                    await update_chat_status(db, ctx.chat_id, ChatStatus.COMPLETED)
+                    await db.commit()
                 finally:
                     hwp_file_io.close()
                     pdf_file_io.close()
@@ -1177,3 +1281,24 @@ async def create_document(
             "template_id": ctx.template_id,
         }
     )
+
+
+async def create_document(
+    ctx: WriteContext,
+    query: str | None,
+):
+    """문서 생성부터 결과 HWP/PDF 저장까지 수행한다."""
+    run_started = time.perf_counter()
+
+    async with ctx.pipeline_ctx.with_db() as db:
+        chat = await db.get(Chat, ctx.chat_id)
+        if not chat:
+            return
+        status = ChatStatus(chat.status)
+        metadata = chat.metadata_json or {}
+
+    if status in (ChatStatus.EXTRACTING_COMPANY_INFO, ChatStatus.AWAITING_USER_INPUT_COMPANY):
+        status = await _handle_extracting_company_info(ctx, query, status, metadata)
+
+    if status == ChatStatus.GENERATING_REPORT:
+        await _handle_generating_report(ctx, run_started, metadata)

@@ -3,16 +3,17 @@ from sqlalchemy.exc import OperationalError, NoResultFound
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncConnection
 
 from .artifact import Artifact
-from .chat import Chat
+from .chat import Chat, ChatStatus
 from .chat_source import ChatSource
 from .config import Config
 from .document_image import DocumentImage
 from .document_log import DocumentLog
 from .document import Document, DocumentStatus
 from .file import File
+from .stock import Stock
 
 
-DB_SCHEMA_VERSION = 8
+DB_SCHEMA_VERSION = 9
 
 
 async def create_schema(conn: AsyncConnection):
@@ -47,6 +48,7 @@ async def init_schema(db: AsyncEngine):
 __all__ = [
     "Artifact",
     "Chat",
+    "ChatStatus",
     "ChatSource",
     "Config",
     "DocumentImage",
@@ -54,5 +56,6 @@ __all__ = [
     "Document",
     "DocumentStatus",
     "File",
+    "Stock",
     "init_schema",
 ]

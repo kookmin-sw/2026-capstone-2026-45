@@ -13,7 +13,10 @@ if TYPE_CHECKING:
 
 class MessageDepth(enum.IntEnum):
     USER = 10
-    """유저에게 바로 보이는 메시지"""
+    """유저가 보낸 메시지"""
+
+    ASSISTANT = 11
+    """AI가 보낸 메시지 (유저에게 보임)"""
 
     ERROR = 20
     """처리중 발생한 오류"""

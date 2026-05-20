@@ -31,6 +31,10 @@ dependencies = [
     "markitdown[docx,pdf,pptx]>=0.1.5",
     "rhwp-python>=0.5.1",
     "chardet>=7.4.3",
+    "pysocks>=1.7.1",
+    "brotli>=1.2.0",
+    "zstandard>=0.25.0",
+    "finance-datareader>=0.9.202",
 ]
 
 [project.optional-dependencies]

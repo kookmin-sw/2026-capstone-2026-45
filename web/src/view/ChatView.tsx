@@ -2,7 +2,9 @@ import { Download, ExternalLink, FileText } from "lucide-react";
 import { ChatBox } from "#root/component/ChatBox";
 import DocumentRender from "#root/component/DocumentRender";
 import { GenerationLogPanel } from "#root/component/GenerationLogPanel";
+import { ChatStatus } from "#root/constant";
 import { useQueryChatDetail } from "#root/query/chatDetail";
+import { useMutationSendMessage } from "#root/query/sendMessage";
 import { useAppStore } from "#root/store/useAppStore";
 
 export const ChatView = () => {
@@ -11,8 +13,11 @@ export const ChatView = () => {
 		Number(activeChatId),
 		activeChatId !== null,
 	);
+	const sendMessageMutation = useMutationSendMessage(Number(activeChatId));
 
 	const isReady = !isLoading && activeChatId !== null;
+	const isAwaitingInput =
+		data?.status === ChatStatus.AWAITING_USER_INPUT_COMPANY;
 
 	return (
 		<div className="flex-1 flex overflow-hidden">
@@ -26,7 +31,17 @@ export const ChatView = () => {
 						/>
 					)}
 				</div>
-				<ChatBox onSubmit={() => {}} onStop={() => {}} isStreaming={false} />
+				<ChatBox
+					onSubmit={(msg) => sendMessageMutation.mutate(msg)}
+					onStop={() => {}}
+					isStreaming={sendMessageMutation.isPending}
+					disabled={!isAwaitingInput || sendMessageMutation.isPending}
+					placeholder={
+						isAwaitingInput
+							? "기업명 또는 종목코드를 입력해주세요"
+							: "처리 중입니다..."
+					}
+				/>
 			</div>
 
 			{/* Right Half: Artifact */}

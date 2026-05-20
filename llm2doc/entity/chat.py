@@ -1,6 +1,7 @@
-from typing import TYPE_CHECKING, Optional
+from enum import IntEnum
+from typing import TYPE_CHECKING, Optional, Any
 from uuid import UUID
-from sqlalchemy import ForeignKey, Text
+from sqlalchemy import ForeignKey, Text, JSON
 from sqlalchemy.orm import Mapped, mapped_column, relationship, WriteOnlyMapped
 from llm2doc.entity.base import Base
 from llm2doc.entity.message import Message
@@ -11,12 +12,23 @@ if TYPE_CHECKING:
     from llm2doc.entity.file import File
 
 
+class ChatStatus(IntEnum):
+    CREATED = 0
+    EXTRACTING_COMPANY_INFO = 10
+    AWAITING_USER_INPUT_COMPANY = 20
+    GENERATING_REPORT = 30
+    COMPLETED = 100
+    FAILED = 999
+
+
 class Chat(Base):
     __tablename__ = "chat"
 
     chat_id: Mapped[int] = mapped_column(primary_key=True)
     display_name: Mapped[str] = mapped_column(Text, nullable=False)
     template_id: Mapped[int] = mapped_column(nullable=False)
+    status: Mapped[int] = mapped_column(default=ChatStatus.CREATED, nullable=False)
+    metadata_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
 
     hwp_file_id: Mapped[Optional[UUID]] = mapped_column(
         ForeignKey("file.file_id", onupdate="CASCADE"), nullable=True

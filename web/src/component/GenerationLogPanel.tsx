@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import type { ChatMessageEntry } from "#root/query/chatDetail";
 import { useQueryChatLogFile, useQueryChatLogs } from "#root/query/chatLogs";
 import { cn } from "#root/utils/cn";
+import { ChatMessage } from "./ChatMessage";
 import { FoldableMessage } from "./FoldableMessage";
 import { MessageList } from "./MessageList";
 
@@ -75,8 +76,11 @@ export const GenerationLogPanel = ({
 		selectedPath !== null,
 	);
 
-	const userMessage = useMemo(
-		() => messages.find((message) => message.depth === 10)?.content,
+	const visibleMessages = useMemo(
+		() =>
+			messages.filter(
+				(message) => message.depth === 10 || message.depth === 11,
+			),
 		[messages],
 	);
 	const events = data?.events ?? [];
@@ -96,13 +100,14 @@ export const GenerationLogPanel = ({
 
 	return (
 		<div className="flex flex-col w-full gap-4 pb-4">
-			{userMessage && (
-				<div className="flex justify-end">
-					<div className="max-w-[80%] px-4 py-2 rounded-2xl rounded-tr-none bg-primary text-primary-foreground whitespace-pre-wrap break-words">
-						{userMessage}
-					</div>
-				</div>
-			)}
+			{visibleMessages.map((message) => (
+				<ChatMessage
+					key={message.message_id}
+					role={message.depth === 10 ? "user" : "agent"}
+					content={message.content}
+					extraContent={message.extra_content}
+				/>
+			))}
 
 			<section className="border border-border rounded-lg p-4 bg-background">
 				<div className="flex items-center justify-between gap-3 mb-3">

@@ -6,6 +6,7 @@ export const ChatListEntry = z.object({
 	chat_id: z.int32(),
 	display_name: z.string(),
 	is_completed: z.boolean(),
+	status: z.number().int(),
 });
 
 export type Chat = z.infer<typeof ChatListEntry>;

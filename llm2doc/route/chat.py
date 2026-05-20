@@ -13,7 +13,7 @@ from llm2doc.context.pipeline import PipelineContext
 from llm2doc.context.write import WriteContext
 from llm2doc.debug_trace import GenerationTracer, read_chat_logs, resolve_chat_log_file
 from llm2doc.dependency import WithDB, WithThreadPool
-from llm2doc.entity import Chat
+from llm2doc.entity import Chat, ChatStatus
 from llm2doc.entity.message import MessageDepth
 from llm2doc.passage_visual_backfill import write_passage_visual_report_for_chat
 from llm2doc.repository.chat import (
@@ -23,6 +23,7 @@ from llm2doc.repository.chat import (
     list_chat,
     load_chat_message_all,
     rename_chat,
+    update_chat_status,
 )
 from llm2doc.repository.document import check_document_exists, is_all_documents_completed
 from llm2doc.repository.file import get_file_path
@@ -64,10 +65,15 @@ class CreateChatRequest(BaseModel):
     query: str
 
 
+class FollowUpQueryRequest(BaseModel):
+    query: str
+
+
 class ChatListEntry(BaseModel):
     chat_id: int
     display_name: str
     is_completed: bool
+    status: int
 
 
 class ChatListResponse(BaseModel):
@@ -91,6 +97,7 @@ class ChatDetailResponse(BaseModel):
     template_id: int
     source_docs: list[int]
     messages: list[ChatMessageEntry]
+    status: int
 
 
 class RenameChatRequest(BaseModel):
@@ -107,10 +114,17 @@ async def create_chat_route(db: WithDB, thread_pool: WithThreadPool, body: Creat
             raise HTTPException(404, "document not found")
 
         all_ready = await is_all_documents_completed(db, body.source_docs)
-        if not all_ready:
+        if not bool(all_ready):
             raise HTTPException(400, "document not ready")
 
-        chat_id = await create_chat(db, display_name, template_id=body.template_id, source_docs=body.source_docs)
+        chat_id = await create_chat(
+            db,
+            display_name,
+            template_id=body.template_id,
+            source_docs=body.source_docs,
+            status=ChatStatus.EXTRACTING_COMPANY_INFO,
+        )
+        await append_chat_message(db, chat_id, MessageDepth.USER, body.query, is_markdown=True)
 
     tracer = GenerationTracer.for_chat(chat_id)
     tracer.update_summary(status="created", chat_id=chat_id, query=body.query)
@@ -131,6 +145,46 @@ async def create_chat_route(db: WithDB, thread_pool: WithThreadPool, body: Creat
     asyncio.create_task(_run_create_document(ctx, body.query))
 
     return {"chat_id": chat_id}
+
+
+@router.post("/{chat_id}/query")
+async def follow_up_query_route(
+    db: WithDB, thread_pool: WithThreadPool, chat_id: int, body: FollowUpQueryRequest
+):
+    async with db.begin():
+        try:
+            chat = await db.get_one(Chat, chat_id)
+        except NoResultFound:
+            raise HTTPException(404, "chat not found")
+
+        if chat.status != ChatStatus.AWAITING_USER_INPUT_COMPANY:
+            raise HTTPException(400, "chat is not awaiting user input")
+
+        source_docs = (await db.execute(chat.source_docs.select())).scalars().all()
+        source_doc_ids = [x.doc_id for x in source_docs]
+        template_id = chat.template_id
+
+        await append_chat_message(db, chat_id, MessageDepth.USER, body.query, is_markdown=True)
+        await update_chat_status(db, chat_id, ChatStatus.EXTRACTING_COMPANY_INFO)
+
+    tracer = GenerationTracer.for_chat(chat_id)
+
+    pipeline_ctx = PipelineContext(
+        loop=asyncio.get_running_loop(),
+        engine=validate_type(db.bind, AsyncEngine),
+        thread_pool=thread_pool,
+    )
+    ctx = WriteContext(
+        pipeline_ctx=pipeline_ctx,
+        chat_id=chat_id,
+        template_id=template_id,
+        source_doc_ids=source_doc_ids,
+        tracer=tracer,
+    )
+
+    asyncio.create_task(_run_create_document(ctx, body.query))
+
+    return {}
 
 
 @router.get("/{chat_id}/logs")
@@ -180,6 +234,7 @@ async def get_chat_list(db: WithDB):
                 chat_id=now.chat_id,
                 display_name=now.display_name,
                 is_completed=now.hwp_file_id is not None,
+                status=now.status,
             )
         )
 
@@ -230,6 +285,7 @@ async def get_chat_detail(db: WithDB, chat_id: int):
         template_id=chat.template_id,
         source_docs=[x.doc_id for x in source_docs],
         messages=messages,
+        status=chat.status,
     )
 
 
