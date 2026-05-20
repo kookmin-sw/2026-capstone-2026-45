@@ -92,11 +92,11 @@ async def update_chat_status(db: AsyncSession, chat_id: int, status: int):
     await db.execute(stmt)
 
 
-async def update_chat_metadata(db: AsyncSession, chat_id: int, metadata: dict):
+async def update_chat_stock_ticker(db: AsyncSession, chat_id: int, stock_ticker: str):
     stmt = (
         update(Chat)
         .where(Chat.chat_id == chat_id)
-        .values(metadata_json=metadata)
+        .values(stock_ticker=stock_ticker)
     )
 
     await db.execute(stmt)

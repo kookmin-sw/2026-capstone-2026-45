@@ -33,7 +33,7 @@ from llm2doc.repository.file import get_file_path, create_file
 from llm2doc.repository.chat import (
     save_chat_artifacts,
     update_chat_status,
-    update_chat_metadata,
+    update_chat_stock_ticker,
     append_chat_message,
 )
 from llm2doc.template._fill import fill_template
@@ -1117,7 +1117,7 @@ async def write_document(
 
 
 async def _handle_extracting_company_info(
-    ctx: WriteContext, query: str | None, status: ChatStatus, metadata: dict[str, Any]
+    ctx: WriteContext, query: str | None, status: ChatStatus
 ) -> ChatStatus:
     await ctx.append_trace(
         {
@@ -1155,9 +1155,8 @@ async def _handle_extracting_company_info(
 
         if len(stocks) == 1:
             stock = stocks[0]
-            metadata.update({"company_name": stock.stock_name, "ticker": stock.stock_ticker})
             async with ctx.pipeline_ctx.with_db() as db:
-                await update_chat_metadata(db, ctx.chat_id, metadata)
+                await update_chat_stock_ticker(db, ctx.chat_id, stock.stock_ticker)
                 await update_chat_status(db, ctx.chat_id, ChatStatus.GENERATING_REPORT)
                 await append_chat_message(
                     db,
@@ -1209,7 +1208,7 @@ async def _handle_extracting_company_info(
 
 
 async def _handle_generating_report(
-    ctx: WriteContext, run_started: float, metadata: dict[str, Any]
+    ctx: WriteContext, run_started: float, stock_ticker: str | None
 ) -> None:
     await ctx.append_trace(
         {
@@ -1219,12 +1218,14 @@ async def _handle_generating_report(
         }
     )
 
-    # 1. Data Source: Use EXAMPLE_1 and inject metadata
+    # 1. Data Source: Use EXAMPLE_1 and inject stock details
     data = EXAMPLE_1.model_copy(deep=True)
-    if metadata.get("company_name"):
-        data.company.name = metadata["company_name"]
-    if metadata.get("ticker"):
-        data.company.ticker = metadata["ticker"]
+    if stock_ticker:
+        async with ctx.pipeline_ctx.with_db() as db:
+            stocks = await search_stock(db, ticker=stock_ticker)
+            if stocks:
+                data.company.name = stocks[0].stock_name
+                data.company.ticker = stocks[0].stock_ticker
 
     # 2. HWP Filling & 3. PDF Conversion
     async with ctx.trace_step("generation", "generate_artifacts"):
@@ -1295,10 +1296,10 @@ async def create_document(
         if not chat:
             return
         status = ChatStatus(chat.status)
-        metadata = chat.metadata_json or {}
+        stock_ticker = chat.stock_ticker
 
     if status in (ChatStatus.EXTRACTING_COMPANY_INFO, ChatStatus.AWAITING_USER_INPUT_COMPANY):
-        status = await _handle_extracting_company_info(ctx, query, status, metadata)
+        status = await _handle_extracting_company_info(ctx, query, status)
 
     if status == ChatStatus.GENERATING_REPORT:
-        await _handle_generating_report(ctx, run_started, metadata)
+        await _handle_generating_report(ctx, run_started, stock_ticker)
