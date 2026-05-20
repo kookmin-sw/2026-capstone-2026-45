@@ -48,6 +48,14 @@ class Template1Collector:
         )
         latest_bar = bars[0] if bars else None
 
+        # Fetch KOSPI index
+        kospi_bars = self.public_stock.scan_index_bars(
+            index_name="코스피",
+            end_date=publish_date,
+            max_calendar_days=400,
+        )
+        kospi_bar = kospi_bars[0] if kospi_bars else None
+
         # 2. Fetch Financials
         corp_code = self.opendart.find_corp_code(stock_code)
         financial_rows: list[dict[str, Any]] = []
@@ -97,10 +105,10 @@ class Template1Collector:
             beta_12m=D(-1),
             price_52w_high=_find_max(bars, "high_price"),
             price_52w_low=_find_min(bars, "low_price"),
-            kospi_index=D(-1),  # Needs another provider or hardcode
+            kospi_index=D(kospi_bar.close_price) if kospi_bar and kospi_bar.close_price else D(-1),
         )
 
-        performance = self._calculate_performance(bars)
+        performance = self._calculate_performance(bars, kospi_bars)
 
         # Financial Summary (MVP: latest actual data for forecasts)
         financial_summary = self._build_financial_summary(financial_rows)
@@ -134,7 +142,7 @@ class Template1Collector:
             financial_summary=financial_summary,
         )
 
-    def _calculate_performance(self, bars: list[Any]) -> StockPerformance:
+    def _calculate_performance(self, bars: list[Any], kospi_bars: list[Any]) -> StockPerformance:
         if not bars:
             return StockPerformance(
                 absolute_1m=D(-1),
@@ -146,25 +154,36 @@ class Template1Collector:
             )
 
         latest_price = D(bars[0].close_price or 0)
+        latest_kospi = D(kospi_bars[0].close_price or 0) if kospi_bars else D(0)
 
-        def get_return(days: int) -> Decimal:
+        def get_return(target_bars: list[Any], latest_val: Decimal, days: int) -> Decimal:
+            if not target_bars:
+                return D(-1)
             # Approximate trading days
-            target_date = _parse_bar_date(bars[0].date) - timedelta(days=days)
-            for bar in bars:
+            target_date = _parse_bar_date(target_bars[0].date) - timedelta(days=days)
+            for bar in target_bars:
                 if _parse_bar_date(bar.date) <= target_date:
                     if bar.close_price:
                         old_price = D(bar.close_price)
-                        return (latest_price - old_price) / old_price * D(100)
+                        return (latest_val - old_price) / old_price * D(100)
                     break
             return D(-1)
 
+        abs_1m = get_return(bars, latest_price, 30)
+        abs_6m = get_return(bars, latest_price, 180)
+        abs_12m = get_return(bars, latest_price, 365)
+
+        kospi_1m = get_return(kospi_bars, latest_kospi, 30)
+        kospi_6m = get_return(kospi_bars, latest_kospi, 180)
+        kospi_12m = get_return(kospi_bars, latest_kospi, 365)
+
         return StockPerformance(
-            absolute_1m=get_return(30),
-            absolute_6m=get_return(180),
-            absolute_12m=get_return(365),
-            relative_1m=D(-1),
-            relative_6m=D(-1),
-            relative_12m=D(-1),
+            absolute_1m=abs_1m,
+            absolute_6m=abs_6m,
+            absolute_12m=abs_12m,
+            relative_1m=abs_1m - kospi_1m if abs_1m != D(-1) and kospi_1m != D(-1) else D(-1),
+            relative_6m=abs_6m - kospi_6m if abs_6m != D(-1) and kospi_6m != D(-1) else D(-1),
+            relative_12m=abs_12m - kospi_12m if abs_12m != D(-1) and kospi_12m != D(-1) else D(-1),
         )
 
     def _build_financial_summary(self, rows: list[dict[str, Any]]) -> FinancialStatementSummary:
