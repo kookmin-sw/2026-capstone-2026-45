@@ -1,5 +1,7 @@
 import logging
 import asyncio
+import tempfile
+import os
 
 from llm2doc.context.write import WriteContext
 from llm2doc.entity.chat import Chat, ChatStatus
@@ -149,8 +151,7 @@ async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str):
             "template_id": 1,
         }
     )
-    import tempfile
-    import os
+
     with tempfile.TemporaryDirectory() as tmp_dir:
         hwp_path = os.path.join(tmp_dir, "output.hwp")
         pdf_path = os.path.join(tmp_dir, "output.pdf")

@@ -118,7 +118,9 @@ When you are ready, output ONLY a JSON object with the following structure:
                     }
                 )
                 result = await tools.search_evidence(args["query"])
-                ctx.trace_file(f"llm/narrative_turn_{turn + 1}_tool_search_evidence.json", json.loads(result))
+                ctx.trace_file(
+                    f"llm/narrative_turn_{turn + 1}_tool_search_evidence_{tool_call.id}.json", json.loads(result)
+                )
                 messages.append(
                     {
                         "role": "tool",
