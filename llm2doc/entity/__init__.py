@@ -10,6 +10,7 @@ from .document_image import DocumentImage
 from .document_log import DocumentLog
 from .document import Document, DocumentStatus
 from .file import File
+from .stock import Stock
 
 
 DB_SCHEMA_VERSION = 9
@@ -55,5 +56,6 @@ __all__ = [
     "Document",
     "DocumentStatus",
     "File",
+    "Stock",
     "init_schema",
 ]
