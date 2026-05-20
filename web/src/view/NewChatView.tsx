@@ -22,7 +22,7 @@ export const NewChatView = () => {
 	const { targetDoc, sourceDocs, setTargetDoc, setSourceDocs, reset } =
 		useNewChatStore();
 
-	const isDocValid = targetDoc !== null && sourceDocs.length !== 0;
+	const isDocValid = targetDoc !== null;
 
 	const handleUpload = async (file: File | null) => {
 		if (file) {
@@ -190,9 +190,7 @@ export const NewChatView = () => {
 						placeholder={
 							!targetDoc
 								? "템플릿을 먼저 선택하세요"
-								: sourceDocs.length === 0
-									? "참조 문서를 선택하세요"
-									: "원하는 문서 내용을 알려주세요"
+								: "어떤 내용으로 리포트를 작성할까요?"
 						}
 					/>
 				</div>
