@@ -4,31 +4,25 @@ import json
 import asyncio
 import time
 import tempfile
-from pathlib import Path
 from pydantic import BaseModel
 from PIL import Image
 from openai import AsyncOpenAI
 from beartype import beartype
 from bs4 import BeautifulSoup
-from typing import Sequence, Any, cast
+from typing import Sequence, Any
 
 
-from llm2doc.api_facts.pipeline import run_api_fact_pipeline
-from llm2doc.artifact.ocr import OCRArtifact, OCRArtifactPipeline
-from llm2doc.artifact.style import StyleArtifact, StyleArtifactPipeline
-from llm2doc.artifact.semantic import SemanticArtifact, SemanticArtifactPipeline
-from llm2doc.artifact.run import build_artifact, get_or_build_artifact
+from llm2doc.artifact.ocr import OCRArtifact
+from llm2doc.artifact.semantic import SemanticArtifact
 from llm2doc.context.write import WriteContext
 from llm2doc.entity.message import Message, MessageDepth
 from llm2doc.number_guard import build_number_guard_report, extract_source_evidence_text, sanitize_unsupported_numbers
 from llm2doc.passage_plan import build_target_passage_prompt_context
-from llm2doc.passage_visual_report import PassageVisualDocument, write_passage_visual_report
 from llm2doc.entity.chat import Chat, ChatStatus
-from llm2doc.render_image import render_document, render_page, RenderedPage
 from llm2doc.table_retrieval import run_table_retrieval_preflight
 from llm2doc.tool_fetch_source_document import ToolFetchSourceDocument
 from llm2doc.tool_search_source_document import ToolSearchSourceDocument
-from llm2doc.repository.document import load_document, load_document_image_all
+from llm2doc.repository.document import load_document_image_all
 from llm2doc.repository.file import get_file_path, create_file
 from llm2doc.repository.chat import (
     save_chat_artifacts,
@@ -317,70 +311,6 @@ async def _load_document_page_images(ctx: WriteContext, doc_id: int) -> list[Ima
         return images
 
     return await asyncio.to_thread(load_images)
-
-
-async def _write_passage_visual_debug(
-    ctx: WriteContext,
-    *,
-    target_doc_info: dict[str, Any],
-    source_doc_infos: Sequence[dict[str, Any]],
-    target_semantic_artifact: SemanticArtifact,
-    source_semantic_artifacts: Sequence[SemanticArtifact],
-    target_page_images: Sequence[Image.Image],
-    source_page_images_by_doc_id: dict[int, Sequence[Image.Image]],
-) -> None:
-    if ctx.tracer is None:
-        return
-
-    source_info_by_doc_id = {
-        int(info["doc_id"]): info
-        for info in source_doc_infos
-        if isinstance(info, dict) and info.get("doc_id") is not None
-    }
-
-    documents: list[PassageVisualDocument] = [
-        PassageVisualDocument(
-            role="target",
-            doc_id=ctx.target_doc_id,
-            display_name=str(target_doc_info.get("display_name") or ctx.target_doc_id),
-            semantic_artifact=target_semantic_artifact,
-            page_images=target_page_images,
-        )
-    ]
-
-    for doc_id, semantic_artifact in zip(ctx.source_doc_ids, source_semantic_artifacts):
-        info = source_info_by_doc_id.get(int(doc_id), {})
-        documents.append(
-            PassageVisualDocument(
-                role="source",
-                doc_id=int(doc_id),
-                display_name=str(info.get("display_name") or doc_id),
-                semantic_artifact=semantic_artifact,
-                page_images=source_page_images_by_doc_id.get(int(doc_id), []),
-            )
-        )
-
-    try:
-        paths = await asyncio.to_thread(write_passage_visual_report, ctx.tracer.root, documents)
-    except Exception as exc:
-        await ctx.append_trace(
-            {
-                "type": "passage_visual_report_failed",
-                "component": "semantic_debug",
-                "error_type": type(exc).__name__,
-                "error": str(exc),
-            }
-        )
-        return
-
-    ctx.tracer.update_summary(passage_visual_report=paths[0] if paths else None)
-    await ctx.append_trace(
-        {
-            "type": "passage_visual_report_created",
-            "component": "semantic_debug",
-            "paths": paths,
-        }
-    )
 
 
 def normalize_output_document_ids(document_html: str) -> tuple[str, dict[str, int]]:

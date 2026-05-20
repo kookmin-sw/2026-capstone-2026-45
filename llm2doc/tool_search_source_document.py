@@ -998,7 +998,7 @@ class ToolSearchSourceDocument:
                                 "doc_id": int(hit.document_id),
                                 "page_id": hit.page_id,
                                 "block_id": hit.block_id,
-                                "passage_id": self.records_by_id.get(hit.record_id).passage_id
+                                "passage_id": self.records_by_id[hit.record_id].passage_id
                                 if self.records_by_id.get(hit.record_id)
                                 else None,
                             }

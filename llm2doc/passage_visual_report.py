@@ -15,7 +15,6 @@ from llm2doc.artifact.semantic import SemanticArtifact
 @dataclass(frozen=True)
 class PassageVisualDocument:
     role: str
-    doc_id: int
     display_name: str
     semantic_artifact: SemanticArtifact
     page_images: Sequence[Image.Image]
@@ -57,7 +56,7 @@ def _write_document_report(
             passage_by_block[block_id] = passage
 
     excluded_by_block = {item.block_id: item for item in artifact.excluded_blocks}
-    safe_doc = _slug(f"{document.role}_{document.doc_id}")
+    safe_doc = _slug(f"{document.role}")
     page_sections: list[str] = []
 
     for page_index, page in enumerate(artifact.canonical_pages, start=1):
@@ -81,7 +80,7 @@ def _write_document_report(
         )
 
     report_filename = f"{safe_doc}.html"
-    title = f"{document.role} doc {document.doc_id} - {document.display_name}"
+    title = f"{document.role} - {document.display_name}"
     (report_root / report_filename).write_text(_render_document(title, page_sections), encoding="utf-8")
     return title, f"passage_visual/{report_filename}"
 

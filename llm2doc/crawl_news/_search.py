@@ -44,11 +44,14 @@ class NaverNewsSearcher:
     """
 
     def __init__(self):
-        self.client_id = os.environ.get("NAVER_ID")
-        self.client_secret = os.environ.get("NAVER_KEY")
+        client_id = os.environ.get("NAVER_ID")
+        client_secret = os.environ.get("NAVER_KEY")
 
-        if not self.client_id or not self.client_secret:
+        if not client_id or not client_secret:
             raise ValueError("NAVER_ID and NAVER_KEY environment variables are required.")
+
+        self.client_id = client_id
+        self.client_secret = client_secret
 
     def search(self, query: str, display: int = 100, start: int = 1, sort: Literal["date"] | Literal["sim"] = "date"):
         headers = {
