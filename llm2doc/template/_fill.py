@@ -4,7 +4,7 @@ from decimal import Decimal
 from pydantic import BaseModel
 
 from llm2doc.hwp import HwpFile
-from llm2doc.template._template_1 import Template1Data
+from llm2doc.document.template1 import Template1Data
 
 
 def format_date_dots(d: date) -> str:

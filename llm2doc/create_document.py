@@ -31,7 +31,7 @@ from llm2doc.repository.chat import (
     append_chat_message,
 )
 from llm2doc.template._fill import fill_template
-from llm2doc.template._template_1 import EXAMPLE_1
+from llm2doc.document.template1 import EXAMPLE_1
 from llm2doc.company_detection import detect_company, MessageDict
 from llm2doc.repository.stock import search_stock
 from sqlalchemy import select
