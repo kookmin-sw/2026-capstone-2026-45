@@ -13,5 +13,5 @@ class News(Base):
     link: Mapped[str] = mapped_column(VARCHAR(512), nullable=False, unique=True)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     pub_date: Mapped[datetime] = mapped_column(nullable=False)
-    content: Mapped[str] = mapped_column(Text)
-    fetched_at: Mapped[datetime] = mapped_column()
+    content: Mapped[str | None] = mapped_column(Text, nullable=True)
+    fetched_at: Mapped[datetime | None] = mapped_column(nullable=True)

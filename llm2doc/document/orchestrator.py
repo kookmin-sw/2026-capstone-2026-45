@@ -87,7 +87,7 @@ async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str):
         # Index Documents
         for doc_id in ctx.source_doc_ids:
             await evidence_manager.sync_document(db, doc_id, stock_ticker)
-        
+
         # Index News
         try:
             await ctx.append_trace(
@@ -97,8 +97,8 @@ async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str):
                     "ticker": stock_ticker,
                 }
             )
-            news_items = await search_naver_news(query=stock_ticker, limit=100)
-            
+            news_items = await search_naver_news(query=data.company.name, limit=100)
+
             await ctx.append_trace(
                 {
                     "type": "indexing_news",
@@ -110,7 +110,7 @@ async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str):
             for item in news_items:
                 news_entity = await add_news_meta(db, item)
                 saved_news.append(news_entity)
-            await db.commit()
+
             await evidence_manager.sync_news(stock_ticker, saved_news)
         except Exception as e:
             logger.warning(f"Failed to index news: {e}")
