@@ -10,7 +10,7 @@ class News(Base):
     news_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     title: Mapped[str] = mapped_column(VARCHAR(512), nullable=False)
     original_link: Mapped[str] = mapped_column(Text, nullable=False)
-    link: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    link: Mapped[str] = mapped_column(VARCHAR(512), nullable=False, unique=True)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     pub_date: Mapped[datetime] = mapped_column(nullable=False)
     content: Mapped[str] = mapped_column(Text)
