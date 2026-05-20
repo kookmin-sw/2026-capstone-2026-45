@@ -32,6 +32,8 @@ dependencies = [
     "rhwp-python>=0.5.1",
     "chardet>=7.4.3",
     "pysocks>=1.7.1",
+    "brotli>=1.2.0",
+    "zstandard>=0.25.0",
 ]
 
 [project.optional-dependencies]

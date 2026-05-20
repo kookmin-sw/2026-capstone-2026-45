@@ -1,12 +1,12 @@
 import os
 import requests
-import re
 import html
 import dotenv
 
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from typing import Any, Literal
+from bs4 import BeautifulSoup
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -64,8 +64,8 @@ class NaverNewsSearcher:
         data = SearchResult.model_validate_json(response.content)
 
         for item in data.items:
-            item.title = html.unescape(re.sub(r"<.*?>", "", item.title))
-            item.description = html.unescape(re.sub(r"<.*?>", "", item.description))
+            item.title = BeautifulSoup(item.title, "lxml").text.replace("…", "...").strip()
+            item.description = BeautifulSoup(item.description, "lxml").text.replace("…", "...").strip()
 
         return data
 
@@ -95,5 +95,5 @@ class NaverNewsSearcher:
 if __name__ == "__main__":
     dotenv.load_dotenv()
 
-    with open("search.json", "wt", encoding="utf-8") as f:
+    with open("debug_search.json", "wt", encoding="utf-8") as f:
         f.write(NaverNewsSearcher().search("하이닉스").model_dump_json(indent=2))
