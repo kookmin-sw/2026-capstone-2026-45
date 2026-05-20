@@ -32,6 +32,8 @@ services:
       - PADDLEOCR_VL_REC_SERVER_URL=http://paddleocr-vlm-server:8080/v1
       - PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True
       - FLAGS_fraction_of_gpu_memory_to_use=0.8
+      - NAVER_ID=${NAVER_ID:?NAVER_ID is empty}
+      - NAVER_KEY=${NAVER_KEY:?NAVER_KEY is empty}
 
   paddleocr-vlm-server:
     image: ccr-2vdh3abv-pub.cnc.bj.baidubce.com/paddlepaddle/paddleocr-genai-vllm-server:latest-nvidia-gpu-offline

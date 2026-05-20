@@ -31,6 +31,7 @@ dependencies = [
     "markitdown[docx,pdf,pptx]>=0.1.5",
     "rhwp-python>=0.5.1",
     "chardet>=7.4.3",
+    "pysocks>=1.7.1",
 ]
 
 [project.optional-dependencies]
