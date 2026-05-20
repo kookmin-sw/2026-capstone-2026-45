@@ -1,7 +1,7 @@
 import json
 import logging
 from datetime import datetime
-from typing import Any, List, Dict
+from typing import Any, List, Dict, Sequence
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 class ResearcherTools:
-    def __init__(self, db: AsyncSession, ticker: str, doc_ids: List[int]):
+    def __init__(self, db: AsyncSession, ticker: str, doc_ids: Sequence[int]):
         self.db = db
         self.ticker = ticker
         self.doc_ids = doc_ids

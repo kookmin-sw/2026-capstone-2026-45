@@ -1,0 +1,130 @@
+import os
+import json
+import logging
+from typing import Sequence, Tuple, List
+
+from sqlalchemy.ext.asyncio import AsyncSession
+from openai import AsyncOpenAI
+
+from llm2doc.document.template1 import ReportBodySection
+from llm2doc.document.tools import ResearcherTools
+
+logger = logging.getLogger(__name__)
+
+
+async def step_generate_report_narrative(
+    db: AsyncSession,
+    ticker: str,
+    company_name: str,
+    doc_ids: Sequence[int],
+) -> Tuple[str, List[ReportBodySection]]:
+    """
+    Runs the LLM Researcher agent to generate a professional report title and body sections.
+    Returns (title, body_sections).
+    """
+    client = AsyncOpenAI(
+        api_key=os.environ["OPENAI_API_KEY"],
+        base_url=os.environ.get("OPENAI_BASE_URL"),
+    )
+    tools = ResearcherTools(db, ticker, doc_ids)
+    tool_definitions = tools.get_tool_definitions()
+
+    system_prompt = f"""
+You are a professional equity researcher.
+Your task is to write the narrative sections of an investment report for {company_name} ({ticker}).
+
+You MUST use the provided tools to search for evidence and fetch full content when needed.
+Ground all your findings in the evidence. Do NOT fabricate information.
+
+Output requirements:
+1. A compelling and professional report title.
+2. 3 to 4 body sections.
+3. Each section must have a 'heading' and 'content'.
+4. 'content' supports basic HTML tags like <b>, <u>, <i>.
+5. Use professional tone (e.g., '-음.', '-임.', '-함.' style or polite formal).
+
+When you are ready, output ONLY a JSON object with the following structure:
+{{
+  "title": "...",
+  "body_sections": [
+    {{
+      "heading": "...",
+      "content": "..."
+    }},
+    ...
+  ]
+}}
+""".strip()
+
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": f"Write a research report for {company_name} ({ticker}) based on available evidence."},
+    ]
+
+    model = os.environ["OPENAI_MODEL"]
+    
+    # Tool Loop
+    for _ in range(10):  # Max 10 turns
+        response = await client.chat.completions.create(
+            model=model,
+            messages=messages, # type: ignore
+            tools=tool_definitions, # type: ignore
+            tool_choice="auto",
+        )
+
+        message = response.choices[0].message
+        messages.append(message) # type: ignore
+
+        if not message.tool_calls:
+            break
+
+        for tool_call in message.tool_calls:
+            if tool_call.type != "function":
+                continue
+
+            if tool_call.function.name == "search_evidence":
+                args = json.loads(tool_call.function.arguments)
+                result = tools.search_evidence(args["query"])
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tool_call.id,
+                        "content": result,
+                    }
+                )
+            elif tool_call.function.name == "fetch_content":
+                args = json.loads(tool_call.function.arguments)
+                result = await tools.fetch_content(args["source_id"])
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tool_call.id,
+                        "content": result,
+                    }
+                )
+
+    # Parse final response
+    last_content = messages[-1]["content"] if isinstance(messages[-1], dict) else messages[-1].content
+    
+    # Try to extract JSON
+    try:
+        # Simple extraction if it's wrapped in markdown
+        if "```json" in last_content:
+            json_str = last_content.split("```json")[1].split("```")[0].strip()
+        elif "```" in last_content:
+            json_str = last_content.split("```")[1].split("```")[0].strip()
+        else:
+            json_str = last_content.strip()
+            
+        result_json = json.loads(json_str)
+        title = result_json.get("title", f"{company_name} 리포트")
+        body_sections = [
+            ReportBodySection(heading=s["heading"], content=s["content"])
+            for s in result_json.get("body_sections", [])
+        ]
+        return title, body_sections
+    except Exception as e:
+        logger.error(f"Failed to parse LLM response: {e}\nContent: {last_content}")
+        return f"{company_name} 분석 리포트", [
+            ReportBodySection(heading="분석 개요", content="리포트 본문 생성 중 오류가 발생했습니다.")
+        ]
