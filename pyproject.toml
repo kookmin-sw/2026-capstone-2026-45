@@ -27,7 +27,7 @@ dependencies = [
     "fastapi[standard]>=0.136.0",
     "pymupdf>=1.27.2.2",
     "aiosqlite>=0.22.1",
-    "pyhwpx>=1.7.2",
+    "pyhwpx>=1.7.2; sys_platform == 'win32'",
     "markitdown[docx,pdf,pptx]>=0.1.5",
     "rhwp-python>=0.5.1",
     "chardet>=7.4.3",
@@ -35,6 +35,7 @@ dependencies = [
     "brotli>=1.2.0",
     "zstandard>=0.25.0",
     "finance-datareader>=0.9.202",
+    "aiomysql>=0.3.2",
 ]
 
 [project.optional-dependencies]

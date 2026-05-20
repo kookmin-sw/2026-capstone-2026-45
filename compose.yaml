@@ -16,6 +16,8 @@ services:
               capabilities: [gpu]
     depends_on:
       paddleocr-vlm-server:
+        condition: service_started
+      db:
         condition: service_healthy
     extra_hosts:
       - host.docker.internal:host-gateway
@@ -32,8 +34,27 @@ services:
       - PADDLEOCR_VL_REC_SERVER_URL=http://paddleocr-vlm-server:8080/v1
       - PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK=True
       - FLAGS_fraction_of_gpu_memory_to_use=0.8
+      - DB_URL=mysql+aiomysql://app:apppassword@db:3306/llm2doc
       - NAVER_ID=${NAVER_ID:?NAVER_ID is empty}
       - NAVER_KEY=${NAVER_KEY:?NAVER_KEY is empty}
+
+  db:
+    image: mysql:8
+    environment:
+      - MYSQL_ROOT_PASSWORD=rootpassword
+      - MYSQL_USER=app
+      - MYSQL_PASSWORD=apppassword
+      - MYSQL_DATABASE=llm2doc
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+        test: ['CMD', 'mysqladmin', 'ping', '-h', '127.0.0.1', '-u', 'app', '-p$$MYSQL_PASSWORD']
+        timeout: 5s
+        retries: 60
+    deploy:
+      resources:
+        limits:
+          memory: 512M
 
   paddleocr-vlm-server:
     image: ccr-2vdh3abv-pub.cnc.bj.baidubce.com/paddlepaddle/paddleocr-genai-vllm-server:latest-nvidia-gpu-offline
@@ -53,3 +74,4 @@ services:
 
 volumes:
   app_file:
+  mysql_data:

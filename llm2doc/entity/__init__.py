@@ -1,5 +1,5 @@
 from sqlalchemy import select, insert
-from sqlalchemy.exc import OperationalError, NoResultFound
+from sqlalchemy.exc import OperationalError, NoResultFound, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncConnection
 
 from .artifact import Artifact
@@ -33,7 +33,7 @@ async def init_schema(db: AsyncEngine):
         try:
             result = await conn.execute(stmt)
             version = result.scalar_one()
-        except (NoResultFound, OperationalError):
+        except (NoResultFound, OperationalError, ProgrammingError):
             # Config table or value not found; create new DB
             await create_schema(conn)
             return

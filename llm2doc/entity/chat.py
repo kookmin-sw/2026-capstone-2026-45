@@ -1,7 +1,7 @@
 from enum import IntEnum
 from typing import TYPE_CHECKING, Optional
 from uuid import UUID
-from sqlalchemy import ForeignKey, Text, String
+from sqlalchemy import ForeignKey, Text, VARCHAR
 from sqlalchemy.orm import Mapped, mapped_column, relationship, WriteOnlyMapped
 from llm2doc.entity.base import Base
 from llm2doc.entity.message import Message
@@ -27,7 +27,7 @@ class Chat(Base):
     display_name: Mapped[str] = mapped_column(Text, nullable=False)
     template_id: Mapped[int] = mapped_column(nullable=False)
     status: Mapped[int] = mapped_column(default=ChatStatus.CREATED, nullable=False)
-    stock_ticker: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+    stock_ticker: Mapped[Optional[str]] = mapped_column(VARCHAR(10), nullable=True)
 
     hwp_file_id: Mapped[Optional[UUID]] = mapped_column(ForeignKey("file.file_id", onupdate="CASCADE"), nullable=True)
     pdf_file_id: Mapped[Optional[UUID]] = mapped_column(ForeignKey("file.file_id", onupdate="CASCADE"), nullable=True)

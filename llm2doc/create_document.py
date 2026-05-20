@@ -1077,13 +1077,12 @@ async def _handle_extracting_company_info(ctx: WriteContext, query: str | None, 
 
     info = await detect_company(query or "", history=history)
 
-    if info.company_name or info.ticker:
-        async with ctx.pipeline_ctx.with_db() as db:
+    async with ctx.pipeline_ctx.with_db() as db:
+        if info.company_name or info.ticker:
             stocks = await search_stock(db, name=info.company_name, ticker=info.ticker)
 
-        if len(stocks) == 1:
-            stock = stocks[0]
-            async with ctx.pipeline_ctx.with_db() as db:
+            if len(stocks) == 1:
+                stock = stocks[0]
                 await update_chat_stock_ticker(db, ctx.chat_id, stock.stock_ticker)
                 await update_chat_status(db, ctx.chat_id, ChatStatus.GENERATING_REPORT)
                 await append_chat_message(
@@ -1092,12 +1091,12 @@ async def _handle_extracting_company_info(ctx: WriteContext, query: str | None, 
                     MessageDepth.ASSISTANT,
                     f"기업 {stock.stock_name} ({stock.stock_ticker})에 대해 리포트를 작성할게요.",
                 )
-                await db.commit()
-            return ChatStatus.GENERATING_REPORT
-        elif len(stocks) > 1:
-            # Multiple matches
-            candidate_list = "\n".join([f"{i + 1}. {s.stock_name} ({s.stock_ticker})" for i, s in enumerate(stocks)])
-            async with ctx.pipeline_ctx.with_db() as db:
+                return ChatStatus.GENERATING_REPORT
+            elif len(stocks) > 1:
+                # Multiple matches
+                candidate_list = "\n".join(
+                    [f"{i + 1}. {s.stock_name} ({s.stock_ticker})" for i, s in enumerate(stocks)]
+                )
                 await update_chat_status(db, ctx.chat_id, ChatStatus.AWAITING_USER_INPUT_COMPANY)
                 await append_chat_message(
                     db,
@@ -1105,11 +1104,9 @@ async def _handle_extracting_company_info(ctx: WriteContext, query: str | None, 
                     MessageDepth.ASSISTANT,
                     f"여러 개의 기업이 검색되었습니다. 하나를 선택해주세요:\n{candidate_list}",
                 )
-                await db.commit()
-            return ChatStatus.AWAITING_USER_INPUT_COMPANY
-        else:
-            # 0 matches
-            async with ctx.pipeline_ctx.with_db() as db:
+                return ChatStatus.AWAITING_USER_INPUT_COMPANY
+            else:
+                # 0 matches
                 await update_chat_status(db, ctx.chat_id, ChatStatus.AWAITING_USER_INPUT_COMPANY)
                 await append_chat_message(
                     db,
@@ -1117,11 +1114,9 @@ async def _handle_extracting_company_info(ctx: WriteContext, query: str | None, 
                     MessageDepth.ASSISTANT,
                     "검색된 기업이 없습니다. 기업명이나 종목코드를 정확히 입력해주세요.",
                 )
-                await db.commit()
-            return ChatStatus.AWAITING_USER_INPUT_COMPANY
-    else:
-        # No info found: wait for user input
-        async with ctx.pipeline_ctx.with_db() as db:
+                return ChatStatus.AWAITING_USER_INPUT_COMPANY
+        else:
+            # No info found: wait for user input
             await update_chat_status(db, ctx.chat_id, ChatStatus.AWAITING_USER_INPUT_COMPANY)
             await append_chat_message(
                 db,
@@ -1129,8 +1124,7 @@ async def _handle_extracting_company_info(ctx: WriteContext, query: str | None, 
                 MessageDepth.ASSISTANT,
                 "기업명/종목코드를 감지할 수 없어요. 다시 입력해주세요.",
             )
-            await db.commit()
-        return ChatStatus.AWAITING_USER_INPUT_COMPANY
+            return ChatStatus.AWAITING_USER_INPUT_COMPANY
 
 
 async def _handle_generating_report(ctx: WriteContext, run_started: float, stock_ticker: str | None) -> None:

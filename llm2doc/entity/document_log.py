@@ -1,7 +1,7 @@
 from uuid import UUID
 from typing import TYPE_CHECKING, Optional
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import Index, ForeignKey
+from sqlalchemy import Index, ForeignKey, Text
 
 from llm2doc.entity.base import Base
 
@@ -18,7 +18,7 @@ class DocumentLog(Base):
         ForeignKey("document.doc_id", onupdate="CASCADE", ondelete="CASCADE"), nullable=False
     )
 
-    content_text: Mapped[str] = mapped_column(nullable=False)
+    content_text: Mapped[str] = mapped_column(Text, nullable=False)
     content_file_id: Mapped[Optional[UUID]] = mapped_column(ForeignKey("file.file_id", onupdate="CASCADE"))
 
     doc: Mapped["Document"] = relationship("Document", lazy="raise_on_sql", back_populates="logs")

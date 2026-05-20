@@ -15,19 +15,23 @@ from llm2doc.route.font import router as font
 
 
 def create_db_engine():
-    engine = create_async_engine("sqlite+aiosqlite:///file/db.sqlite3", echo=True)
+    db_url = os.environ.get("DB_URL", "sqlite+aiosqlite:///file/db.sqlite3")
+    engine = create_async_engine(db_url, echo=True)
 
-    def prepare_connection(dbapi_connection, connection_record):
-        cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA journal_mode = WAL")
-        cursor.execute("PRAGMA synchronous = NORMAL")
-        cursor.execute("PRAGMA foreign_keys=ON")
-        cursor.execute("PRAGMA cache_size = -20000")
-        cursor.execute("PRAGMA temp_store = MEMORY")
-        cursor.execute("PRAGMA busy_timeout = 5000")
-        cursor.close()
+    if "sqlite" in db_url:
 
-    event.listen(engine.sync_engine, "connect", prepare_connection)
+        def prepare_connection(dbapi_connection, connection_record):
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA journal_mode = WAL")
+            cursor.execute("PRAGMA synchronous = NORMAL")
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.execute("PRAGMA cache_size = -20000")
+            cursor.execute("PRAGMA temp_store = MEMORY")
+            cursor.execute("PRAGMA busy_timeout = 5000")
+            cursor.close()
+
+        event.listen(engine.sync_engine, "connect", prepare_connection)
+
     return engine
 
 
