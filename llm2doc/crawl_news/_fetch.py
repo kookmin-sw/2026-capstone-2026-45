@@ -1,7 +1,7 @@
 import os
 import re
-import requests
 
+from aiohttp import ClientSession
 from bs4 import BeautifulSoup
 
 
@@ -13,18 +13,12 @@ REGEXS_REPORTER = [
 ]
 
 
-def fetch_naver_news(url: str):
+async def fetch_page_with_proxy(url: str):
     """
     Fetches HTML from the given URL and saves it to a file for debugging.
     """
 
-    proxy_url = os.environ.get("NAVER_PROXY")
-    assert proxy_url is not None
-
-    proxies = {
-        "http": proxy_url,
-        "https": proxy_url,
-    }
+    proxy_url = os.environ["NAVER_PROXY"]
 
     headers = {
         "X-Https": "1",
@@ -44,11 +38,17 @@ def fetch_naver_news(url: str):
         "Connection": "keep-alive",
     }
 
-    response = requests.get(url, headers=headers, proxies=proxies, timeout=10)
-    response.raise_for_status()
+    # 어차피 프록시 회전때문에 새 세션 열어야 함
+    async with ClientSession(proxy=proxy_url) as sess:
+        response = await sess.get(
+            url,
+            headers=headers,
+        )
+        response.raise_for_status()
+        text = await response.text()
 
     with open("debug_html.html", "wt", encoding="utf-8") as f:
-        f.write(response.text)
+        f.write(text)
 
     return response.text
 

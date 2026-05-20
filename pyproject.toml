@@ -36,6 +36,7 @@ dependencies = [
     "zstandard>=0.25.0",
     "finance-datareader>=0.9.202",
     "aiomysql>=0.3.2",
+    "aiohttp>=3.13.5",
 ]
 
 [project.optional-dependencies]

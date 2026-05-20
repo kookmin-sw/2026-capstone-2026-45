@@ -1,19 +1,21 @@
 import os
-import requests
+import asyncio
 import dotenv
 
+from aiohttp import ClientSession
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from typing import Any, Literal
 from bs4 import BeautifulSoup
+from pydantic import BaseModel, TypeAdapter, Field, field_validator
 
-from pydantic import BaseModel, Field, field_validator
+from llm2doc.util import read_at_most
 
 
 API_URL = "https://openapi.naver.com/v1/search/news.json"
 
 
-class SearchItem(BaseModel):
+class NewsSearchItem(BaseModel):
     title: str
     original_link: str = Field(alias="originallink")
     link: str
@@ -29,57 +31,56 @@ class SearchItem(BaseModel):
             raise ValueError(f"Invalid RFC 2822 date format: {value}")
 
 
-class SearchResult(BaseModel):
+class NewsSearchResult(BaseModel):
     total: int
     start: int
     display: int
-    items: list[SearchItem]
+    items: list[NewsSearchItem]
 
 
-class NaverNewsSearcher:
-    """
-    Search Naver News using the official OpenAPI.
-    Requires NAVER_ID and NAVER_KEY environment variables.
-    """
+async def search_naver_news_raw(
+    session: ClientSession,
+    query: str,
+    display: int = 100,
+    start: int = 1,
+    sort: Literal["date"] | Literal["sim"] = "date",
+):
+    client_id = os.environ.get("NAVER_ID")
+    client_secret = os.environ.get("NAVER_KEY")
 
-    def __init__(self):
-        client_id = os.environ.get("NAVER_ID")
-        client_secret = os.environ.get("NAVER_KEY")
+    if not client_id or not client_secret:
+        raise ValueError("NAVER_ID and NAVER_KEY environment variables are required.")
 
-        if not client_id or not client_secret:
-            raise ValueError("NAVER_ID and NAVER_KEY environment variables are required.")
+    headers = {
+        "X-Naver-Client-Id": client_id,
+        "X-Naver-Client-Secret": client_secret,
+    }
 
-        self.client_id = client_id
-        self.client_secret = client_secret
+    params = {"query": query, "display": display, "start": start, "sort": sort}
 
-    def search(self, query: str, display: int = 100, start: int = 1, sort: Literal["date"] | Literal["sim"] = "date"):
-        headers = {
-            "X-Naver-Client-Id": self.client_id,
-            "X-Naver-Client-Secret": self.client_secret,
-        }
+    response = await session.get(API_URL, headers=headers, params=params)
+    response.raise_for_status()
 
-        params = {"query": query, "display": display, "start": start, "sort": sort}
+    content = await read_at_most(response.content)
+    data = NewsSearchResult.model_validate_json(content)
 
-        response = requests.get(API_URL, headers=headers, params=params, timeout=10)
-        response.raise_for_status()
+    for item in data.items:
+        item.title = BeautifulSoup(item.title, "lxml").text.replace("…", "...").strip()
+        item.description = BeautifulSoup(item.description, "lxml").text.replace("…", "...").strip()
 
-        data = SearchResult.model_validate_json(response.content)
+    return data
 
-        for item in data.items:
-            item.title = BeautifulSoup(item.title, "lxml").text.replace("…", "...").strip()
-            item.description = BeautifulSoup(item.description, "lxml").text.replace("…", "...").strip()
 
-        return data
+async def search_naver_news(
+    query: str, limit: int = 300, sort: Literal["date"] | Literal["sim"] = "date"
+) -> list[NewsSearchItem]:
+    all_items: list[NewsSearchItem] = []
+    start = 1
 
-    def search_all(
-        self, query: str, limit: int = 300, sort: Literal["date"] | Literal["sim"] = "date"
-    ) -> list[SearchItem]:
-        all_items: list[SearchItem] = []
-        start = 1
-
+    async with ClientSession() as sess:
         while len(all_items) < limit and start <= 1000:
             display = min(100, limit - len(all_items))
-            result = self.search(query, display=display, start=start, sort=sort)
+            result = await search_naver_news_raw(sess, query, display=display, start=start, sort=sort)
 
             if not result.items:
                 break
@@ -94,8 +95,15 @@ class NaverNewsSearcher:
         return all_items[:limit]
 
 
-if __name__ == "__main__":
+def main():
     dotenv.load_dotenv()
 
-    with open("debug_search.json", "wt", encoding="utf-8") as f:
-        f.write(NaverNewsSearcher().search("하이닉스").model_dump_json(indent=2))
+    adapter = TypeAdapter(list[NewsSearchItem])
+
+    with open("debug_search.json", "wb") as f:
+        content = asyncio.run(search_naver_news("하이닉스"))
+        f.write(adapter.dump_json(content, indent=2))
+
+
+if __name__ == "__main__":
+    main()
