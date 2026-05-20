@@ -34,8 +34,8 @@ class Template1Collector:
         *,
         stock_code: str,
         publish_date: date | None = None,
-        analyst_name: str = "AI Researcher",
-        analyst_email: str = "ai@example.com",
+        analyst_name: str = "",
+        analyst_email: str = "",
     ) -> Template1Data:
         publish_date = publish_date or date.today()
 
@@ -113,7 +113,7 @@ class Template1Collector:
         return Template1Data(
             header=ReportHeader(
                 publish_date=publish_date,
-                title="TBD",  # To be filled by LLM
+                title="",
                 analyst_name=analyst_name,
                 analyst_email=analyst_email,
             ),
@@ -123,7 +123,7 @@ class Template1Collector:
             market_data=market_data,
             performance=performance,
             chart_data={_parse_bar_date(b.date): D(b.close_price or 0) for b in reversed(bars[:30])},
-            body_sections=[],  # To be filled by LLM
+            body_sections=[],
             financial_summary=financial_summary,
         )
 
