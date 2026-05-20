@@ -8,7 +8,7 @@ export const TEMPLATES: Template[] = [
 		id: 1,
 		name: "보고서 템플릿 1",
 		description: "양식",
-		thumbnail: "/mock-image.png",
+		thumbnail: "/api/images/template/template_1.png",
 	},
 ];
 

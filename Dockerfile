@@ -38,6 +38,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 COPY ./llm2doc /app/llm2doc
 COPY ./data/*.pdf /app/data/
+COPY ./data/*.hwp /app/data/
+COPY ./data/*.png /app/data/
 COPY ./data/font /app/data/font
 COPY --from=build-web /web/dist /app/web_static
 COPY --from=build-tessdata /app/tessdata /app/tessdata

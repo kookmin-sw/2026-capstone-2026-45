@@ -12,6 +12,7 @@ from llm2doc.entity import init_schema
 from llm2doc.route.chat import router as chat
 from llm2doc.route.document import router as document
 from llm2doc.route.font import router as font
+from llm2doc.route.image import router as image
 
 
 def create_db_engine():
@@ -67,9 +68,10 @@ async def health():
     return {"health": "ok"}
 
 
+api_router.include_router(chat)
 api_router.include_router(document)
 api_router.include_router(font)
-api_router.include_router(chat)
+api_router.include_router(image)
 app.include_router(api_router)
 
 
