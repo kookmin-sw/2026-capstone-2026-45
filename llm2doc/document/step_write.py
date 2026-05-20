@@ -37,8 +37,8 @@ You MUST use the provided tools to search for evidence and fetch full content wh
 Ground all your findings in the evidence. Do NOT fabricate information.
 
 Output requirements:
-1. A compelling and professional report title.
-2. 3 to 4 body sections.
+1. A short title, composed of 2-5 words.
+2. 2-3 body sections.
 3. Each section must have a 'heading' and 'content'.
 4. 'content' supports basic HTML tags like <b>, <u>, <i>.
 5. Use professional tone (e.g., '-음.', '-임.', '-함.' style or polite formal).
