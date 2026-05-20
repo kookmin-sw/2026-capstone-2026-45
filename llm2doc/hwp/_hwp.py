@@ -110,11 +110,12 @@ class HwpFile:
                     results[tmpl] = 1
         return results
 
-    def replace_templates(self, mapping: Mapping[str, str | Callable[["HwpFile"], Any]]):
+    def replace_templates(self, mapping: Mapping[str, None | str | Callable[["HwpFile"], Any]]):
         """
         Write template into the file.
         `mapping` key is name returned by `list_templates`.
         `mapping` value is either text to be written, or custom funciton for rich text.
+        If value is None, the template is skipped.
         """
 
         existing_templates = set(self.list_templates())
@@ -125,6 +126,9 @@ class HwpFile:
             raise ValueError(f"Template mismatch. Missing: {missing}, Surplus: {surplus}")
 
         for name, value in mapping.items():
+            if value is None:
+                continue
+
             # Try finding as field first
             if self._hwp.field_exist(name):
                 field_list = self._hwp.get_field_list(number=1).split("\x02")
@@ -166,6 +170,18 @@ class HwpFile:
                     count += 1
                     if count > 1000:
                         raise RuntimeError("Failed to replace template. Is template recursive?")
+
+    def delete_template(self, name: str) -> bool:
+        """
+        Find a template, move caret to it, and delete it.
+        Returns True if successful.
+        """
+        template_str = "{{" + name + "}}"
+        self._hwp.MoveDocBegin()
+        if self._hwp.find(template_str, direction="AllDoc"):
+            self._hwp.Delete()
+            return True
+        return False
 
     def replace_table_templates(self, mapping: Mapping[str, Sequence[str]]):
         """

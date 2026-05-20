@@ -1,6 +1,5 @@
 from datetime import date
 from decimal import Decimal
-from typing import Any
 
 from pydantic import BaseModel
 
@@ -80,15 +79,9 @@ def fill_template(output_path: str | list[str], template_id: int, data: BaseMode
             "YY/M/D": format_date_slash(data.header.publish_date),
         }
 
-        def write_html(html: str, shape: Any = None):
-            def _writer(h: HwpFile):
-                h.act_write_text_rich(html, shape)
-
-            return _writer
-
         text_mapping = {
-            "반복_본문_소제목": write_html(data.body_sections[0].heading, shape_heading),
-            "반복_본문_내용": write_html(data.body_sections[0].content, shape_content),
+            "반복_본문_소제목": None,
+            "반복_본문_내용": None,
             "기타본문": "",
             "주가지수그래프": "",
         }
@@ -110,6 +103,22 @@ def fill_template(output_path: str | list[str], template_id: int, data: BaseMode
         # --- Execute Replacements ---
         hwp.replace_templates({**field_mapping, **text_mapping})
         hwp.replace_table_templates(table_mapping)
+
+        # Delete content placeholder first so its removal doesn't shift the heading's position
+        hwp.delete_template("반복_본문_내용")
+
+        # Delete heading placeholder and start writing blocks at its position
+        if hwp.delete_template("반복_본문_소제목"):
+            for i, section in enumerate(data.body_sections):
+                # Write heading
+                hwp.act_write_text_rich(section.heading, shape_heading)
+                hwp.act_write_text("\r\n")
+
+                # Write content
+                hwp.act_write_text_rich(section.content, shape_content)
+
+                if i < len(data.body_sections) - 1:
+                    hwp.act_write_text("\r\n\r\n")
 
         def _save(path: str):
             if path.lower().endswith(".pdf"):
