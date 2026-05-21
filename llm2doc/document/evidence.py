@@ -17,7 +17,7 @@ COLLECTION_NAME = "unified_evidence_v1"
 class EvidenceManager:
     def __init__(self, ctx: Optional[WriteContext] = None):
         self.ctx = ctx
-        self.client = chromadb.PersistentClient(path="./file/chroma_db")
+        self.client = chromadb.PersistentClient(path="file/chromadb")
         self.embedding_function = OpenAIEmbeddingFunction(
             api_key=os.environ["OPENAI_EMBED_API_KEY"],
             api_base=os.environ["OPENAI_EMBED_BASE_URL"],
@@ -33,7 +33,7 @@ class EvidenceManager:
         collection = self.get_collection()
 
         # Deduplication check
-        existing = collection.get(where={"source_id": f"doc:{doc_id}"}, limit=1)
+        existing = collection.get(where={"$and": [{"source_id": f"doc:{doc_id}"}, {"ticker": ticker}]}, limit=1)
         if existing["ids"]:
             return
 
@@ -83,17 +83,24 @@ class EvidenceManager:
         ids = []
         docs = []
         metadatas = []
+        seen_source_ids = set()
 
         for news in news_items:
             source_id = f"news:{news.news_id}"
+            if source_id in seen_source_ids:
+                continue
+            seen_source_ids.add(source_id)
 
-            # Deduplication check
-            existing = collection.get(where={"source_id": source_id}, limit=1)
+            # Deduplication check (per ticker)
+            existing = collection.get(where={"$and": [{"source_id": source_id}, {"ticker": ticker}]}, limit=1)
             if existing["ids"]:
                 continue
 
             for i, summary_segment in enumerate(news.description.split("...")):
                 text = f"{news.title}\n{summary_segment}"
+                if not text.strip():
+                    continue
+
                 ids.append(f"{source_id}:{i}")
                 docs.append(text)
                 metadatas.append(
