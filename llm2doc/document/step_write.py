@@ -66,14 +66,12 @@ Lorem ipsum[cite=news:1] dolor sit amet.
 ```
 
 # Output requirements
-1. A short title, composed of 2-5 words.
+1. A short title, composed of 2-5 words. Must not contain company (stock) name.
 2. 2-3 body sections.
 3. Each section must have a 'heading' and 'content'.
+4. Content for each section must be 3-4 sentences.
 4. Highlight important text with underline using <u>...</u>.
 5. Use professional tone (e.g., '-다.').
-
-**NOTE:**
-  * Title must not contain company name.
 
 When you are ready, output ONLY a JSON object with the following structure:
 {{
