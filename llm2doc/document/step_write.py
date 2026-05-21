@@ -54,7 +54,7 @@ Instead, use `fetch_content` tool to fetch the actual content of that source. Yo
 1. A short title, composed of 2-5 words.
 2. 2-3 body sections.
 3. Each section must have a 'heading' and 'content'.
-4. 'content' supports basic HTML tags like <b>, <u>, <i>.
+4. Highlight important text with underline using <u>...</u>.
 5. Use professional tone (e.g., '-다.').
 
 **NOTE:**
