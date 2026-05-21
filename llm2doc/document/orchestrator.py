@@ -12,6 +12,7 @@ from llm2doc.document.evidence import EvidenceManager
 from llm2doc.document.step_select_company import step_resolve_company_for_chat
 from llm2doc.document.step_write import step_generate_report_narrative
 from llm2doc.template._fill import fill_template
+from llm2doc.repository.chat import append_chat_message, MessageDepth
 from llm2doc.repository.news import add_news_meta
 from llm2doc.crawl_news._search import search_naver_news
 
@@ -86,6 +87,13 @@ async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str, quer
     )
     evidence_manager = EvidenceManager(ctx=ctx)
     async with ctx.pipeline_ctx.with_db() as db:
+        await append_chat_message(
+            db,
+            ctx.chat_id,
+            MessageDepth.ASSISTANT,
+            f"{data.company.name} ({stock_ticker})에 대해 리포트를 작성할게요.",
+        )
+
         # Index Documents
         for doc_id in ctx.source_doc_ids:
             await evidence_manager.sync_document(db, doc_id, stock_ticker)
