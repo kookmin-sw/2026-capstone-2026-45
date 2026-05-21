@@ -99,7 +99,7 @@ async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str, quer
                     "ticker": stock_ticker,
                 }
             )
-            news_items = await search_naver_news(query=data.company.name, limit=100)
+            news_items = await search_naver_news(query=data.company.name, limit=10000)
 
             await ctx.append_trace(
                 {

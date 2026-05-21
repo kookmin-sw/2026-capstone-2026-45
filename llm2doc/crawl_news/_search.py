@@ -17,7 +17,6 @@ API_URL = "https://openapi.naver.com/v1/search/news.json"
 async def search_naver_news_raw(
     session: ClientSession,
     query: str,
-    display: int = 100,
     start: int = 1,
     sort: Literal["date"] | Literal["sim"] = "date",
 ):
@@ -32,7 +31,7 @@ async def search_naver_news_raw(
         "X-Naver-Client-Secret": client_secret,
     }
 
-    params = {"query": query, "display": display, "start": start, "sort": sort}
+    params = {"query": query, "display": 100, "start": start, "sort": sort}
 
     response = await session.get(API_URL, headers=headers, params=params)
     response.raise_for_status()
@@ -48,15 +47,14 @@ async def search_naver_news_raw(
 
 
 async def search_naver_news(
-    query: str, limit: int = 300, sort: Literal["date"] | Literal["sim"] = "date"
+    query: str, limit: int, sort: Literal["date"] | Literal["sim"] = "date"
 ) -> list[NewsSearchItem]:
     all_items: list[NewsSearchItem] = []
     start = 1
 
     async with ClientSession() as sess:
         while len(all_items) < limit and start <= 1000:
-            display = min(100, limit - len(all_items))
-            result = await search_naver_news_raw(sess, query, display=display, start=start, sort=sort)
+            result = await search_naver_news_raw(sess, query, start=start, sort=sort)
 
             if not result.items:
                 break
@@ -68,7 +66,10 @@ async def search_naver_news(
 
             start += result.display
 
-        return all_items[:limit]
+    # 네이버 페이지로 나오는 것만 파싱 가능함
+    filtered_items = [x for x in all_items if "n.news.naver.com" in x.link]
+
+    return filtered_items[:limit]
 
 
 def main():
@@ -77,7 +78,7 @@ def main():
     adapter = TypeAdapter(list[NewsSearchItem])
 
     with open("debug_search.json", "wb") as f:
-        content = asyncio.run(search_naver_news("하이닉스"))
+        content = asyncio.run(search_naver_news("하이닉스", 10))
         f.write(adapter.dump_json(content, indent=2))
 
 
