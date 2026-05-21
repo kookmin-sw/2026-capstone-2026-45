@@ -1,15 +1,20 @@
 import io
+import matplotlib.pyplot as plt
+import matplotlib.font_manager as fm
+
 from datetime import date
 from decimal import Decimal
 from typing import Dict
-
-import matplotlib.pyplot as plt
 from PIL import Image
+
+
+FONT_PATH = "data/font/NanumGothicLight.ttf"
 
 
 def render_stock_comparison_chart(
     stock_data: Dict[date, Decimal],
     kospi_data: Dict[date, Decimal],
+    stock_name: str = "Stock",
     width_inch: float = 6.0,
     height_inch: float = 3.5,
 ) -> Image.Image:
@@ -18,6 +23,9 @@ def render_stock_comparison_chart(
     Data is normalized to 100 at the start of the period.
     Returns a PIL Image.
     """
+    # Load font
+    prop = fm.FontProperties(fname=FONT_PATH)
+
     # Sort dates and filter for intersection
     common_dates = sorted(set(stock_data.keys()) & set(kospi_data.keys()))
     if not common_dates:
@@ -34,23 +42,37 @@ def render_stock_comparison_chart(
     fig, ax = plt.subplots(figsize=(width_inch, height_inch), dpi=100)
 
     # Plot lines
-    ax.plot(common_dates, stock_norm, label="Stock", color="#e6194b", linewidth=2)  # type: ignore
-    ax.plot(common_dates, kospi_norm, label="KOSPI", color="#4363d8", linewidth=1.5, linestyle="--")  # type: ignore
+    ax.plot(common_dates, stock_norm, label=stock_name, color="#ff7f0e", linewidth=1.5, zorder=3)  # type: ignore
+    ax.plot(common_dates, kospi_norm, label="KOSPI", color="#8c8c8c", linewidth=1.5, zorder=2)  # type: ignore
 
-    # Styling - Remove most labels as per user feedback "no text"
-    # But keep it clean
+    # Styling
     ax.spines["top"].set_visible(False)
     ax.spines["right"].set_visible(False)
-    
-    # Grid for readability
-    ax.grid(True, linestyle=":", alpha=0.6)
+    ax.spines["left"].set_color("#666666")
+    ax.spines["bottom"].set_color("#666666")
 
-    # Tight layout to maximize space
-    plt.tight_layout()
+    ax.tick_params(axis="both", colors="#666666", labelsize=9, direction="in")
+    for label in ax.get_xticklabels():
+        label.set_fontproperties(prop)
+    for label in ax.get_yticklabels():
+        label.set_fontproperties(prop)
+
+    # X-axis date formatting (YY.MM)
+    from matplotlib.dates import DateFormatter
+
+    ax.xaxis.set_major_formatter(DateFormatter("%y.%m"))
+
+    # Legend at the top
+    leg = ax.legend(loc="upper center", bbox_to_anchor=(0.5, 1.15), ncol=2, frameon=False, prop=prop)
+    for text in leg.get_texts():
+        text.set_color("#666666")
+
+    # Tight layout with adjustment for legend
+    plt.tight_layout(rect=(0.0, 0.0, 1.0, 0.95))
 
     # Save to buffer
     buf = io.BytesIO()
-    plt.savefig(buf, format="png")
+    plt.savefig(buf, format="png", transparent=True)
     plt.close(fig)
     buf.seek(0)
 

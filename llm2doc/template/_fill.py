@@ -87,7 +87,7 @@ def fill_template(output_path: str | list[str], template_id: int, data: BaseMode
             "반복_본문_내용": None,
             "기타본문": "",
             "주가지수그래프": lambda h: h.act_write_image(
-                render_stock_comparison_chart(data.chart_data, data.kospi_data),
+                render_stock_comparison_chart(data.chart_data, data.kospi_data, stock_name=data.company.name),
                 treat_as_char=True,
                 fit=False,
             ),
