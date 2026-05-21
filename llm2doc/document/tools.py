@@ -101,10 +101,13 @@ class ResearcherTools:
                     m = v_metadatas[0][rank]
                     if not m:
                         continue
-                    doc_map[rid] = {
+                    item = {
                         "source_id": m.get("source_id"),
                         "content": v_documents[0][rank],
                     }
+                    if m.get("pub_date"):
+                        item["date"] = m.get("pub_date")[:10]
+                    doc_map[rid] = item
 
             # Process BM25 Results
             for rank, hit in enumerate(bm25_hits):
@@ -117,10 +120,13 @@ class ResearcherTools:
                         m = metadatas[idx]
                         if not m:
                             continue
-                        doc_map[rid] = {
+                        item = {
                             "source_id": m.get("source_id"),
                             "content": documents[idx],
                         }
+                        if m.get("pub_date"):
+                            item["date"] = m.get("pub_date")[:10]
+                        doc_map[rid] = item
                     except (ValueError, IndexError):
                         continue
 
@@ -205,7 +211,7 @@ class ResearcherTools:
                 "type": "function",
                 "function": {
                     "name": "search_evidence",
-                    "description": "Search for relevant evidence (news or document passages) based on a query. Returns snippets with source_id.",
+                    "description": "Search for relevant evidence (news or document passages) based on a query. Returns snippets with source_id and date (for news items).",
                     "parameters": {
                         "type": "object",
                         "properties": {

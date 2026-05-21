@@ -108,6 +108,7 @@ class EvidenceManager:
                         "source_id": source_id,
                         "ticker": ticker,
                         "doc_id": -1,
+                        "pub_date": news.pub_date.isoformat(),
                     }
                 )
 
