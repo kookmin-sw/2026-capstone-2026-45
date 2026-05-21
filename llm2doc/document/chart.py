@@ -30,7 +30,7 @@ def render_stock_comparison_chart(
     common_dates = sorted(set(stock_data.keys()) & set(kospi_data.keys()))
     if not common_dates:
         # Fallback to empty image if no data
-        return Image.new("RGB", (int(width_inch * 100), int(height_inch * 100)), (255, 255, 255))
+        return Image.new("RGB", (int(width_inch * 600), int(height_inch * 600)), (255, 255, 255))
 
     stock_values = [float(stock_data[d]) for d in common_dates]
     kospi_values = [float(kospi_data[d]) for d in common_dates]
@@ -39,7 +39,7 @@ def render_stock_comparison_chart(
     stock_norm = [v / stock_values[0] * 100 for v in stock_values]
     kospi_norm = [v / kospi_values[0] * 100 for v in kospi_values]
 
-    fig, ax = plt.subplots(figsize=(width_inch, height_inch), dpi=100)
+    fig, ax = plt.subplots(figsize=(width_inch, height_inch), dpi=600)
 
     # Plot lines
     ax.plot(common_dates, stock_norm, label=stock_name, color="#ff7f0e", linewidth=1.5, zorder=3)  # type: ignore
