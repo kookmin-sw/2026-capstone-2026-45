@@ -187,7 +187,10 @@ When you are ready, output ONLY a JSON object with the following structure:
         title = result_json.get("title", f"{company_name} 리포트")
         title = REGEX_CITE.sub("", title)
         body_sections = [
-            ReportBodySection(heading=REGEX_CITE.sub("", s["heading"]), content=REGEX_CITE.sub("", s["content"]))
+            ReportBodySection(
+                heading=REGEX_CITE.sub("", s["heading"]).strip(),
+                content=REGEX_CITE.sub("", s["content"]).strip(),
+            )
             for s in result_json.get("body_sections", [])
         ]
         return title, body_sections
