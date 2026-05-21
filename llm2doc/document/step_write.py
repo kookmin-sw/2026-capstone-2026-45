@@ -54,7 +54,10 @@ Instead, use `fetch_content` tool to fetch the actual content of that source. Yo
 2. 2-3 body sections.
 3. Each section must have a 'heading' and 'content'.
 4. 'content' supports basic HTML tags like <b>, <u>, <i>.
-5. Use professional tone (e.g., '-음.', '-임.', '-함.' style or polite formal).
+5. Use professional tone (e.g., '-다.').
+
+**NOTE:**
+  * Title must not contain company name.
 
 When you are ready, output ONLY a JSON object with the following structure:
 {{
