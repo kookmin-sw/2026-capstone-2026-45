@@ -96,18 +96,23 @@ class ResearcherTools:
 
             # Process Vector Results
             if v_ids and v_metadatas and v_documents:
-                for rank, rid in enumerate(v_ids[0]):
-                    scores[rid] = scores.get(rid, 0.0) + 1.0 / (rank + 1 + k)
-                    m = v_metadatas[0][rank]
-                    if not m:
-                        continue
-                    item = {
-                        "source_id": m.get("source_id"),
-                        "content": v_documents[0][rank],
-                    }
-                    if m.get("pub_date"):
-                        item["date"] = m.get("pub_date")[:10]
-                    doc_map[rid] = item
+                v_ids_first = v_ids[0]
+                v_metadatas_first = v_metadatas[0]
+                v_documents_first = v_documents[0]
+                if v_ids_first and v_metadatas_first and v_documents_first:
+                    for rank, rid in enumerate(v_ids_first):
+                        scores[rid] = scores.get(rid, 0.0) + 1.0 / (rank + 1 + k)
+                        m = v_metadatas_first[rank]
+                        if not m:
+                            continue
+                        item = {
+                            "source_id": m.get("source_id"),
+                            "content": v_documents_first[rank],
+                        }
+                        pub_date = m.get("pub_date")
+                        if isinstance(pub_date, str):
+                            item["date"] = pub_date[:10]
+                        doc_map[rid] = item
 
             # Process BM25 Results
             for rank, hit in enumerate(bm25_hits):
@@ -124,8 +129,9 @@ class ResearcherTools:
                             "source_id": m.get("source_id"),
                             "content": documents[idx],
                         }
-                        if m.get("pub_date"):
-                            item["date"] = m.get("pub_date")[:10]
+                        pub_date = m.get("pub_date")
+                        if isinstance(pub_date, str):
+                            item["date"] = pub_date[:10]
                         doc_map[rid] = item
                     except (ValueError, IndexError):
                         continue
@@ -137,7 +143,7 @@ class ResearcherTools:
                 "search/hybrid_search_fusion.json",
                 {
                     "query": query,
-                    "vector_count": len(v_ids[0]) if v_ids else 0,
+                    "vector_count": len(v_ids[0]) if (v_ids and v_ids[0]) else 0,
                     "bm25_count": len(bm25_hits),
                     "fused_count": len(sorted_ids),
                     "top_scores": {rid: scores[rid] for rid in sorted_ids[:10]},
