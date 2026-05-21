@@ -1,5 +1,6 @@
 import os
 import re
+import datetime
 
 from aiohttp import ClientSession
 from bs4 import BeautifulSoup
@@ -61,6 +62,9 @@ def parse_naver_news(html: str):
     if article is None:
         article = soup.select_one("#contents article")
     if article is None:
+        date_str = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        with open(f"debug_unparsed_{date_str}.html", "wt", encoding="utf-8") as f:
+            f.write(html)
         raise ValueError("Unable to find news article")
 
     for elem in soup.find_all(["p", "div", "br", "h1", "h2", "h3", "h4", "h5", "h6"]):

@@ -145,7 +145,7 @@ When you are ready, output ONLY a JSON object with the following structure:
                     }
                 )
                 result = await tools.fetch_content(args["source_id"])
-                ctx.trace_file(f"llm/narrative_turn_{turn + 1}_tool_fetch_content.txt", result)
+                ctx.trace_file(f"llm/narrative_turn_{turn + 1}_tool_fetch_content_{tool_call.id}.txt", result)
                 messages.append(
                     {
                         "role": "tool",
