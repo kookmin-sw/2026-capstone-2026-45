@@ -6,6 +6,7 @@ export const CreateChatRequest = z.object({
 	template_id: z.int32(),
 	source_docs: z.array(z.int32()),
 	query: z.string(),
+	stock_ticker: z.string(),
 });
 
 export const CreateChatResponse = z.object({

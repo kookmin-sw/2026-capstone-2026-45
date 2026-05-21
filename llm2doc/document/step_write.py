@@ -20,6 +20,7 @@ async def step_generate_report_narrative(
     ticker: str,
     company_name: str,
     doc_ids: Sequence[int],
+    query: str,
 ) -> Tuple[str, List[ReportBodySection]]:
     """
     Runs the LLM Researcher agent to generate a professional report title and body sections.
@@ -74,9 +75,11 @@ When you are ready, output ONLY a JSON object with the following structure:
 
     ctx.trace_file("llm/narrative_system_prompt.txt", system_prompt)
 
+    user_prompt = query if query else f"Write a research report for {company_name} ({ticker}) based on available evidence."
+
     messages = [
         {"role": "system", "content": system_prompt},
-        {"role": "user", "content": f"Write a research report for {company_name} ({ticker}) based on available evidence."},
+        {"role": "user", "content": user_prompt},
     ]
 
     model = os.environ["OPENAI_MODEL"]

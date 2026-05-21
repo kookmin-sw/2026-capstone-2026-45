@@ -18,7 +18,7 @@ from llm2doc.crawl_news._search import search_naver_news
 logger = logging.getLogger(__name__)
 
 
-async def run_orchestrator(ctx: WriteContext, query: str | None):
+async def run_orchestrator(ctx: WriteContext, query: str):
     """
     Main entry point for document orchestration.
     Dispatches steps based on current chat status.
@@ -45,13 +45,13 @@ async def run_orchestrator(ctx: WriteContext, query: str | None):
             stock_ticker = chat.stock_ticker
 
         if ctx.template_id == 1:
-            await step_run_template1_pipeline(ctx, stock_ticker)
+            await step_run_template1_pipeline(ctx, stock_ticker, query)
         else:
             # Future templates can be added here
             logger.warning(f"No pipeline implemented for template_id={ctx.template_id}")
 
 
-async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str):
+async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str, query: str):
     """
     The full generation pipeline for Template-1 reports.
     """
@@ -138,6 +138,7 @@ async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str):
             ticker=stock_ticker,
             company_name=data.company.name,
             doc_ids=ctx.source_doc_ids,
+            query=query,
         )
         data.header.title = title
         data.body_sections = body_sections

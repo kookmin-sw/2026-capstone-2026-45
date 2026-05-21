@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 @beartype
 async def create_document(
     ctx: WriteContext,
-    query: str | None,
+    query: str,
 ):
     """
     Main entry point for document generation.

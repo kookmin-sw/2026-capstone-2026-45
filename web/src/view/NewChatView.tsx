@@ -1,4 +1,4 @@
-import { FileButton } from "@mantine/core";
+import { FileButton, Select } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { ChatBox } from "#root/component/ChatBox";
 import { DocumentCard } from "#root/component/DocumentCard.tsx";
@@ -11,18 +11,27 @@ import {
 	type DocumentListEntry,
 	useQueryDocumentList,
 } from "#root/query/documentList";
+import { useQueryStockList } from "#root/query/stockList";
 import { useAppStore } from "#root/store/useAppStore";
 import { useNewChatStore } from "#root/store/useNewChatStore";
 
 export const NewChatView = () => {
 	const { data } = useQueryDocumentList();
+	const { data: stocks } = useQueryStockList();
 	const { mutateAsync: createDocument } = useMutateCreateDocument();
 	const { mutateAsync: createChat } = useMutateCreateChat();
 	const { setActiveChat, setView } = useAppStore();
-	const { targetDoc, sourceDocs, setTargetDoc, setSourceDocs, reset } =
-		useNewChatStore();
+	const {
+		targetDoc,
+		sourceDocs,
+		stockTicker,
+		setTargetDoc,
+		setSourceDocs,
+		setStockTicker,
+		reset,
+	} = useNewChatStore();
 
-	const isDocValid = targetDoc !== null;
+	const isDocValid = targetDoc !== null && stockTicker !== null;
 
 	const handleUpload = async (file: File | null) => {
 		if (file) {
@@ -35,7 +44,7 @@ export const NewChatView = () => {
 	const docs: DocumentListEntry[] = data?.docs ?? [];
 
 	const handleCreateChat = async (query: string) => {
-		if (!isDocValid) {
+		if (!isDocValid || !stockTicker) {
 			return;
 		}
 
@@ -46,6 +55,7 @@ export const NewChatView = () => {
 				template_id: targetDoc,
 				source_docs: sourceDocs,
 				query,
+				stock_ticker: stockTicker,
 			});
 			setActiveChat(chatId.toString());
 			reset();
@@ -181,7 +191,20 @@ export const NewChatView = () => {
 			</div>
 
 			<div className="bg-background border-t border-border">
-				<div className="max-w-4xl mx-auto p-4">
+				<div className="max-w-4xl mx-auto p-4 space-y-4">
+					<Select
+						label="대상 기업 선택"
+						placeholder="기업 이름 또는 티커를 입력하세요"
+						data={stocks?.map((s) => ({
+							value: s.ticker,
+							label: `${s.name} (${s.ticker})`,
+						}))}
+						searchable
+						clearable
+						value={stockTicker}
+						onChange={setStockTicker}
+						nothingFoundMessage="검색 결과가 없습니다"
+					/>
 					<ChatBox
 						onSubmit={handleCreateChat}
 						onStop={() => {}}
@@ -190,7 +213,9 @@ export const NewChatView = () => {
 						placeholder={
 							!targetDoc
 								? "템플릿을 먼저 선택하세요"
-								: "어떤 내용으로 리포트를 작성할까요?"
+								: !stockTicker
+									? "대상 기업을 선택하세요"
+									: "어떤 내용으로 리포트를 작성할까요?"
 						}
 					/>
 				</div>
