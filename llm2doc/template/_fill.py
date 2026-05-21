@@ -40,7 +40,6 @@ def fill_template(output_path: str | list[str], template_id: int, data: BaseMode
             "제목": data.header.title,
             "애널리스트_이름": data.header.analyst_name or "",
             "애널리스트_이메일": data.header.analyst_email or "",
-            "기업이름": data.company.name,
             "주식이름": data.company.name,
             "종목번호": data.company.ticker,
             "섹터명": data.company.sector,
@@ -85,9 +84,8 @@ def fill_template(output_path: str | list[str], template_id: int, data: BaseMode
         text_mapping = {
             "반복_본문_소제목": None,
             "반복_본문_내용": None,
-            "기타본문": "",
             "주가지수그래프": lambda h: h.act_write_image(
-                render_stock_comparison_chart(data.chart_data, data.kospi_data),
+                render_stock_comparison_chart(data.chart_data, data.kospi_data, stock_name=data.company.name),
                 treat_as_char=True,
                 fit=False,
             ),

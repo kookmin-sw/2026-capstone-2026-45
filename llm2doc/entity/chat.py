@@ -27,7 +27,7 @@ class Chat(Base):
     display_name: Mapped[str] = mapped_column(Text, nullable=False)
     template_id: Mapped[int] = mapped_column(nullable=False)
     status: Mapped[int] = mapped_column(default=ChatStatus.CREATED, nullable=False)
-    stock_ticker: Mapped[Optional[str]] = mapped_column(VARCHAR(10), nullable=True)
+    stock_ticker: Mapped[str] = mapped_column(VARCHAR(10), nullable=False)
 
     hwp_file_id: Mapped[Optional[UUID]] = mapped_column(ForeignKey("file.file_id", onupdate="CASCADE"), nullable=True)
     pdf_file_id: Mapped[Optional[UUID]] = mapped_column(ForeignKey("file.file_id", onupdate="CASCADE"), nullable=True)

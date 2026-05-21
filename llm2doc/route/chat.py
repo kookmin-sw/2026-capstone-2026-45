@@ -63,6 +63,7 @@ class CreateChatRequest(BaseModel):
     template_id: int
     source_docs: list[int]
     query: str
+    stock_ticker: str
 
 
 class FollowUpQueryRequest(BaseModel):
@@ -123,7 +124,8 @@ async def create_chat_route(db: WithDB, thread_pool: WithThreadPool, body: Creat
             display_name,
             template_id=body.template_id,
             source_docs=body.source_docs,
-            status=ChatStatus.EXTRACTING_COMPANY_INFO,
+            stock_ticker=body.stock_ticker,
+            status=ChatStatus.GENERATING_REPORT,
         )
         await append_chat_message(db, chat_id, MessageDepth.USER, body.query, is_markdown=True)
 

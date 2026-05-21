@@ -20,6 +20,7 @@ async def step_generate_report_narrative(
     ticker: str,
     company_name: str,
     doc_ids: Sequence[int],
+    query: str,
 ) -> Tuple[str, List[ReportBodySection]]:
     """
     Runs the LLM Researcher agent to generate a professional report title and body sections.
@@ -53,8 +54,11 @@ Instead, use `fetch_content` tool to fetch the actual content of that source. Yo
 1. A short title, composed of 2-5 words.
 2. 2-3 body sections.
 3. Each section must have a 'heading' and 'content'.
-4. 'content' supports basic HTML tags like <b>, <u>, <i>.
-5. Use professional tone (e.g., '-음.', '-임.', '-함.' style or polite formal).
+4. Highlight important text with underline using <u>...</u>.
+5. Use professional tone (e.g., '-다.').
+
+**NOTE:**
+  * Title must not contain company name.
 
 When you are ready, output ONLY a JSON object with the following structure:
 {{
@@ -71,9 +75,11 @@ When you are ready, output ONLY a JSON object with the following structure:
 
     ctx.trace_file("llm/narrative_system_prompt.txt", system_prompt)
 
+    user_prompt = query if query else f"Write a research report for {company_name} ({ticker}) based on available evidence."
+
     messages = [
         {"role": "system", "content": system_prompt},
-        {"role": "user", "content": f"Write a research report for {company_name} ({ticker}) based on available evidence."},
+        {"role": "user", "content": user_prompt},
     ]
 
     model = os.environ["OPENAI_MODEL"]
@@ -139,7 +145,7 @@ When you are ready, output ONLY a JSON object with the following structure:
                     }
                 )
                 result = await tools.fetch_content(args["source_id"])
-                ctx.trace_file(f"llm/narrative_turn_{turn + 1}_tool_fetch_content.txt", result)
+                ctx.trace_file(f"llm/narrative_turn_{turn + 1}_tool_fetch_content_{tool_call.id}.txt", result)
                 messages.append(
                     {
                         "role": "tool",

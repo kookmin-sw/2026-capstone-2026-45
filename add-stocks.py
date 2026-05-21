@@ -7,11 +7,11 @@ from llm2doc.entity import Stock
 
 
 async def main():
-    print("Fetching tickers from KRX (KOSPI only)...")
+    print("Fetching tickers from KRX (KOSPI & KOSDAQ)...")
     try:
         krx_df = fdr.StockListing("KRX")
-        kospi_df = krx_df[krx_df["Market"] == "KOSPI"].copy()
-        print(f"Found {len(kospi_df)} KOSPI stocks.")
+        filtered_df = krx_df[krx_df["Market"].isin(["KOSPI", "KOSDAQ"])].copy()
+        print(f"Found {len(filtered_df)} stocks (KOSPI & KOSDAQ).")
     except Exception as e:
         print(f"Failed to fetch tickers: {e}")
         return
@@ -26,7 +26,7 @@ async def main():
 
                     print("Inserting new stocks...")
                     stocks_to_add = [
-                        Stock(stock_ticker=row["Code"], stock_name=row["Name"]) for _, row in kospi_df.iterrows()
+                        Stock(stock_ticker=row["Code"], stock_name=row["Name"]) for _, row in filtered_df.iterrows()
                     ]
                     sess.add_all(stocks_to_add)
 

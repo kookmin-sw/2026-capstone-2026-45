@@ -17,13 +17,20 @@ async def create_chat(
     name: str,
     template_id: int,
     source_docs: Iterable[int],
+    stock_ticker: str,
     status: int = 0,
 ):
     sources: list[ChatSource] = []
     for src_doc_id in source_docs:
         sources.append(ChatSource(doc_id=src_doc_id))
 
-    chat = Chat(display_name=name, template_id=template_id, source_docs=sources, status=status)
+    chat = Chat(
+        display_name=name,
+        template_id=template_id,
+        source_docs=sources,
+        status=status,
+        stock_ticker=stock_ticker,
+    )
     db.add(chat)
     await db.flush([chat])
 

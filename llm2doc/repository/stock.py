@@ -31,3 +31,9 @@ async def search_stock(db: AsyncSession, name: str | None = None, ticker: str | 
                 stocks_dict[s.stock_ticker] = s
 
     return list(stocks_dict.values())[:10]
+
+
+async def list_stocks(db: AsyncSession) -> list[Stock]:
+    stmt = select(Stock).order_by(Stock.stock_name)
+    result = await db.execute(stmt)
+    return list(result.scalars().all())

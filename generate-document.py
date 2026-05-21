@@ -37,7 +37,7 @@ async def main():
         )
 
         if option == 0:
-            query = None
+            query = "알아서 작성해"
             source_docs = [mapping["financial2"]]
         elif option == 1:
             query = "KMW 기업 보고서 작성해"
@@ -55,7 +55,9 @@ async def main():
 
         async with AsyncSession(engine) as db:
             async with db.begin():
-                chat_id = await create_chat(db, timestamp, template_id=1, source_docs=source_docs)
+                chat_id = await create_chat(
+                    db, timestamp, template_id=1, source_docs=source_docs, stock_ticker="005930"
+                )
 
         tracer = GenerationTracer(f"debug_{timestamp}", run_id=f"chat-{chat_id}")
         tracer.update_summary(status="created", chat_id=chat_id, query=query)

@@ -12,13 +12,14 @@ from llm2doc.document.evidence import EvidenceManager
 from llm2doc.document.step_select_company import step_resolve_company_for_chat
 from llm2doc.document.step_write import step_generate_report_narrative
 from llm2doc.template._fill import fill_template
+from llm2doc.repository.chat import append_chat_message, MessageDepth
 from llm2doc.repository.news import add_news_meta
 from llm2doc.crawl_news._search import search_naver_news
 
 logger = logging.getLogger(__name__)
 
 
-async def run_orchestrator(ctx: WriteContext, query: str | None):
+async def run_orchestrator(ctx: WriteContext, query: str):
     """
     Main entry point for document orchestration.
     Dispatches steps based on current chat status.
@@ -45,13 +46,13 @@ async def run_orchestrator(ctx: WriteContext, query: str | None):
             stock_ticker = chat.stock_ticker
 
         if ctx.template_id == 1:
-            await step_run_template1_pipeline(ctx, stock_ticker)
+            await step_run_template1_pipeline(ctx, stock_ticker, query)
         else:
             # Future templates can be added here
             logger.warning(f"No pipeline implemented for template_id={ctx.template_id}")
 
 
-async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str):
+async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str, query: str):
     """
     The full generation pipeline for Template-1 reports.
     """
@@ -86,6 +87,13 @@ async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str):
     )
     evidence_manager = EvidenceManager(ctx=ctx)
     async with ctx.pipeline_ctx.with_db() as db:
+        await append_chat_message(
+            db,
+            ctx.chat_id,
+            MessageDepth.ASSISTANT,
+            f"{data.company.name} ({stock_ticker})에 대해 리포트를 작성할게요.",
+        )
+
         # Index Documents
         for doc_id in ctx.source_doc_ids:
             await evidence_manager.sync_document(db, doc_id, stock_ticker)
@@ -99,7 +107,7 @@ async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str):
                     "ticker": stock_ticker,
                 }
             )
-            news_items = await search_naver_news(query=data.company.name, limit=100)
+            news_items = await search_naver_news(query=data.company.name, limit=10000)
 
             await ctx.append_trace(
                 {
@@ -138,6 +146,7 @@ async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str):
             ticker=stock_ticker,
             company_name=data.company.name,
             doc_ids=ctx.source_doc_ids,
+            query=query,
         )
         data.header.title = title
         data.body_sections = body_sections
