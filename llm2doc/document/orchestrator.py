@@ -11,7 +11,7 @@ from llm2doc.document.collector import Template1Collector
 from llm2doc.document.evidence import EvidenceManager
 from llm2doc.document.step_select_company import step_resolve_company_for_chat
 from llm2doc.document.step_write import step_generate_report_narrative
-from llm2doc.template._fill import fill_template
+from llm2doc.document.fill_template import fill_template
 from llm2doc.repository.chat import append_chat_message, MessageDepth
 from llm2doc.repository.news import add_news_meta
 from llm2doc.crawl_news._search import search_naver_news

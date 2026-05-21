@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import logging
 from datetime import datetime
@@ -11,7 +12,10 @@ from llm2doc.document.template1 import ReportBodySection
 from llm2doc.document.tools import ResearcherTools
 from llm2doc.context.write import WriteContext
 
+
 logger = logging.getLogger(__name__)
+
+REGEX_CITE = re.compile(r"\[cite=[^\]]*\]")
 
 
 async def step_generate_report_narrative(
@@ -45,20 +49,29 @@ Your task is to write the narrative sections of an investment report for {compan
 You MUST use the provided tools to search for evidence and fetch full content when needed.
 Ground all your findings in the evidence. Do NOT fabricate information.
 
-# Tool use
-Use `search_evidence` tool to search for evidences to use. HOWEVER, because search returns truncated version of the document, you must NOT base your report based on search list.
+# Sources
+Use `search_evidence` tool to search for evidences to use, and use `fetch_content` tool to fetch the actual content of that source.
 
-Instead, use `fetch_content` tool to fetch the actual content of that source. You may only use sources that were fetched as grounding source.
+**[Important]** We have very strict grounding policy: you MUST NOT ground your report on search result.
+You MUST ground your report on fetched content, not the search result.
+Failing to comply will lead to report being removed.
+
+# Citation
+You MUST cite all factual text you write. Use `[cite=source:id]` format.
+You MUST leave NO blank between text and cite.
+
+Example:
+```
+Lorem ipsum[cite=news:1] dolor sit amet.
+```
 
 # Output requirements
-1. A short title, composed of 2-5 words.
+1. A short title, composed of 2-5 words. Must not contain company (stock) name.
 2. 2-3 body sections.
 3. Each section must have a 'heading' and 'content'.
+4. Content for each section must be 3-4 sentences.
 4. Highlight important text with underline using <u>...</u>.
 5. Use professional tone (e.g., '-다.').
-
-**NOTE:**
-  * Title must not contain company name.
 
 When you are ready, output ONLY a JSON object with the following structure:
 {{
@@ -170,8 +183,12 @@ When you are ready, output ONLY a JSON object with the following structure:
         result_json = json.loads(json_str)
         ctx.trace_file("llm/narrative_parsed_result.json", result_json)
         title = result_json.get("title", f"{company_name} 리포트")
+        title = REGEX_CITE.sub("", title)
         body_sections = [
-            ReportBodySection(heading=s["heading"], content=s["content"])
+            ReportBodySection(
+                heading=REGEX_CITE.sub("", s["heading"]).strip(),
+                content=REGEX_CITE.sub("", s["content"]).strip(),
+            )
             for s in result_json.get("body_sections", [])
         ]
         return title, body_sections
