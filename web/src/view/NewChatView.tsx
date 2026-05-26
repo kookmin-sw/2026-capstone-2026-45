@@ -1,8 +1,10 @@
 import { FileButton, Select } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
+import { useState } from "react";
 import { ChatBox } from "#root/component/ChatBox";
 import { DocumentCard } from "#root/component/DocumentCard.tsx";
 import { DocumentCardList } from "#root/component/DocumentCardList.tsx";
+import { DocumentPreviewModal } from "#root/component/DocumentPreviewModal.tsx";
 import { EmptyDocumentList } from "#root/component/EmptyDocumentList.tsx";
 import { TEMPLATES } from "#root/constant";
 import { useMutateCreateChat } from "#root/query/createChat";
@@ -30,6 +32,10 @@ export const NewChatView = () => {
 		setStockTicker,
 		reset,
 	} = useNewChatStore();
+	const [previewInfo, setPreviewInfo] = useState<{
+		id: number;
+		pagesCnt: number;
+	} | null>(null);
 
 	const isDocValid = targetDoc !== null && stockTicker !== null;
 
@@ -103,7 +109,9 @@ export const NewChatView = () => {
 											display_name: template.name,
 											thumbnail: template.thumbnail,
 										}}
-										onOpen={() => {}}
+										onOpen={() =>
+											setPreviewInfo({ id: template.id, pagesCnt: 1 })
+										}
 										selectionState={isTarget ? "target" : undefined}
 										buttons={[
 											{
@@ -163,7 +171,12 @@ export const NewChatView = () => {
 										<DocumentCard
 											key={doc.doc_id}
 											document={doc}
-											onOpen={() => {}}
+											onOpen={() =>
+												setPreviewInfo({
+													id: doc.doc_id,
+													pagesCnt: doc.pages_cnt,
+												})
+											}
 											selectionState={isSource ? "source" : undefined}
 											buttons={[
 												{
@@ -220,6 +233,12 @@ export const NewChatView = () => {
 					/>
 				</div>
 			</div>
+			<DocumentPreviewModal
+				docId={previewInfo?.id ?? null}
+				pagesCnt={previewInfo?.pagesCnt}
+				visible={previewInfo !== null}
+				onClose={() => setPreviewInfo(null)}
+			/>
 		</div>
 	);
 };

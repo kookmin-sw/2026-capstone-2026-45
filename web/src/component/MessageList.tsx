@@ -38,19 +38,17 @@ export const MessageList = ({ messages }: MessageListProps) => {
 
 	return (
 		<div className="flex flex-col w-full">
-			{blocks.map((block, idx) => {
+			{blocks.map((block) => {
 				if (block.type === "log_group") {
 					return (
 						<FoldableMessage
-							// biome-ignore lint/suspicious/noArrayIndexKey: FIXME: stable order
-							key={`log-${idx}`}
+							key={`log-${block.messages[0].message_id}`}
 							title={`내부 로그 ${block.messages.length}건`}
 						>
 							<div className="space-y-2 pb-2">
-								{block.messages.map((m, i) => (
+								{block.messages.map((m) => (
 									<div
-										// biome-ignore lint/suspicious/noArrayIndexKey: FIXME: stable order
-										key={i}
+										key={m.message_id}
 										className="text-muted-foreground/70 border-l-2 border-muted pl-3 py-1"
 									>
 										<div className="whitespace-pre-wrap wrap-break-word">
@@ -67,18 +65,19 @@ export const MessageList = ({ messages }: MessageListProps) => {
 				const msg = block.message;
 				const depth = msg.depth;
 
-				const roleMap: Record<number, "user" | "error" | "warning"> = {
-					10: "user",
-					20: "error",
-					30: "warning",
-				};
+				const roleMap: Record<number, "user" | "agent" | "error" | "warning"> =
+					{
+						10: "user",
+						11: "agent",
+						20: "error",
+						30: "warning",
+					};
 
 				const role = roleMap[depth];
 				if (role) {
 					return (
 						<ChatMessage
-							// biome-ignore lint/suspicious/noArrayIndexKey: FIXME: stable order
-							key={idx}
+							key={msg.message_id}
 							role={role}
 							content={msg.content}
 							extraContent={msg.extra_content}
@@ -88,11 +87,7 @@ export const MessageList = ({ messages }: MessageListProps) => {
 
 				if (depth === 50) {
 					return (
-						<FoldableMessage
-							// biome-ignore lint/suspicious/noArrayIndexKey: FIXME: stable order
-							key={idx}
-							title="reasoning 로그"
-						>
+						<FoldableMessage key={msg.message_id} title="reasoning 로그">
 							<div className="text-muted-foreground italic whitespace-pre-wrap wrap-break-word pb-2">
 								{msg.content}
 							</div>
@@ -108,11 +103,7 @@ export const MessageList = ({ messages }: MessageListProps) => {
 						toolName = "tool";
 					} catch (_e) {}
 					return (
-						<FoldableMessage
-							// biome-ignore lint/suspicious/noArrayIndexKey: FIXME: stable order
-							key={idx}
-							title={`${toolName} 호출`}
-						>
+						<FoldableMessage key={msg.message_id} title={`${toolName} 호출`}>
 							<div className="pb-2">{msg.content}</div>
 							<ExtraContent content={msg.extra_content} className="mb-2" />
 						</FoldableMessage>
