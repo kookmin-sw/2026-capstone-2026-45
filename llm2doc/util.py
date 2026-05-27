@@ -4,13 +4,15 @@ import asyncio
 from aiohttp import StreamReader
 from threading import Thread
 from io import BytesIO
-from typing import TypeVar, Any, cast
+from typing import Type, TypeVar, Any, cast
 from PIL import Image
+from pydantic import BaseModel
 from beartype import beartype
 from beartype.door import die_if_unbearable
 
 
 T = TypeVar("T")
+M = TypeVar("M", bound=BaseModel)
 
 
 IMAGE_EXTENSIONS = {"bmp", "jpeg", "jpg", "png", "tif", "tiff", "webp"}
@@ -56,3 +58,14 @@ async def read_at_most(reader: StreamReader, n_bytes: int = 4194304):
         buf_len += len(buf)
 
     return b"".join(bufs)
+
+
+def parse_json_from_llm(text: str, model: Type[M]) -> M:
+    text = text.strip()
+    if text.startswith("```") and text.endswith("```"):
+        text = text[3:-3]
+        if text.startswith("json\n"):
+            text = text[4:]
+        text = text.strip()
+
+    return model.model_validate_json(text)

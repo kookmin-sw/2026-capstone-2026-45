@@ -2,6 +2,7 @@ import os
 from typing import TypedDict
 from openai import AsyncOpenAI
 from pydantic import BaseModel
+from llm2doc.util import parse_json_from_llm
 
 
 class CompanyInfo(BaseModel):
@@ -50,6 +51,6 @@ async def detect_company(query: str, history: list[MessageDict] | None = None) -
         return CompanyInfo(company_name=None, ticker=None)
 
     try:
-        return CompanyInfo.model_validate_json(content)
+        return parse_json_from_llm(content, CompanyInfo)
     except Exception:
         return CompanyInfo(company_name=None, ticker=None)

@@ -17,7 +17,7 @@ from llm2doc.util import validate_type
 
 logger = logging.getLogger(__name__)
 
-REGEX_CITE = re.compile(r"\[cite=[^\]]*\]")
+REGEX_CITE = re.compile(r"\[cite=([^\]]*)\]")
 DAY_OF_WEEKS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
@@ -29,6 +29,7 @@ class StepWriteReport:
         self.doc_ids = doc_ids
         self.query = query
 
+        self.message_turn = 0
         self.messages: MutableSequence[ChatCompletionMessageParam] = []
         self.flag_shorter = False
 
@@ -109,14 +110,17 @@ class StepWriteReport:
         model = os.environ["OPENAI_MODEL"]
 
         # Tool Loop (max 100 turns)
-        for turn in range(100):
+        for _ in range(100):
+            self.message_turn += 1
+
             await self.ctx.append_trace(
                 {
                     "type": "narrative_generation_turn",
                     "component": "step_generate_report_narrative",
-                    "turn": turn + 1,
+                    "turn": self.message_turn,
                 }
             )
+
             response = await client.chat.completions.create(
                 model=model,
                 messages=self.messages,
@@ -128,7 +132,9 @@ class StepWriteReport:
             self.messages.append(message.model_dump(mode="json"))  # type: ignore
 
             # Log Model Output to trace_file
-            self.ctx.trace_file(f"llm/narrative_turn_{turn + 1}_response.json", message.model_dump(mode="json"))
+            self.ctx.trace_file(
+                f"llm/narrative_turn_{self.message_turn}_response.json", message.model_dump(mode="json")
+            )
 
             if not message.tool_calls:
                 break
@@ -149,7 +155,8 @@ class StepWriteReport:
                     )
                     result = await tools.search_evidence(args["query"])
                     self.ctx.trace_file(
-                        f"llm/narrative_turn_{turn + 1}_tool_search_evidence_{tool_call.id}.json", json.loads(result)
+                        f"llm/narrative_turn_{self.message_turn}_tool_search_evidence_{tool_call.id}.json",
+                        json.loads(result),
                     )
                     self.messages.append(
                         {
@@ -169,7 +176,9 @@ class StepWriteReport:
                         }
                     )
                     result = await tools.fetch_content(args["source_id"])
-                    self.ctx.trace_file(f"llm/narrative_turn_{turn + 1}_tool_fetch_content_{tool_call.id}.txt", result)
+                    self.ctx.trace_file(
+                        f"llm/narrative_turn_{self.message_turn}_tool_fetch_content_{tool_call.id}.txt", result
+                    )
                     self.messages.append(
                         {
                             "role": "tool",
@@ -193,11 +202,10 @@ class StepWriteReport:
             result_json = json.loads(json_str)
             self.ctx.trace_file("llm/narrative_parsed_result.json", result_json)
             title = result_json.get("title", f"{self.company_name} 리포트")
-            title = REGEX_CITE.sub("", title)
             body_sections = [
                 ReportBodySection(
-                    heading=REGEX_CITE.sub("", s["heading"]).strip(),
-                    content=REGEX_CITE.sub("", s["content"]).strip(),
+                    heading=s["heading"].strip(),
+                    content=s["content"].strip(),
                 )
                 for s in result_json.get("body_sections", [])
             ]

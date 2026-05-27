@@ -11,7 +11,7 @@ from llm2doc.artifact.ocr import OCRArtifact, OCRArtifactPipeline
 from llm2doc.artifact.layout._artifact import LayoutArtifact
 from llm2doc.context.pipeline import PipelineContext
 from llm2doc.context.document import DocumentContext
-from llm2doc.util import image_as_data_uri
+from llm2doc.util import image_as_data_uri, parse_json_from_llm
 
 
 LAYOUT_CLASSIFY_SYSTEM_PROMPT = """
@@ -151,20 +151,7 @@ class LayoutArtifactPipeline(ArtifactPipeline[LayoutArtifact]):
                     f"[LayoutArtifactPipeline] page={page_idx}, block={block_idx} " + response.model_dump_json()
                 )
 
-                text = response.output_text.strip()
-
-                if text.startswith("```json"):
-                    text = text[7:]
-
-                if text.startswith("```"):
-                    text = text[3:]
-
-                if text.endswith("```"):
-                    text = text[:-3]
-
-                text = text.strip()
-
-                return LayoutClassifyOutput.model_validate_json(text)
+                return parse_json_from_llm(response.output_text, LayoutClassifyOutput)
             except Exception as e:
                 await document.append_log(f"[LayoutArtifactPipeline] page={page_idx}, block={block_idx} " + repr(e))
                 fail_cnt += 1

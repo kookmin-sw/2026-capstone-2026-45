@@ -9,7 +9,10 @@ from llm2doc.crawl_news import search_naver_news
 from llm2doc.document.collector import Template1Collector
 from llm2doc.document.evidence import EvidenceManager
 from llm2doc.document.step_select_company import step_resolve_company_for_chat
-from llm2doc.document.step_write import StepWriteReport
+from llm2doc.document.step_write import StepWriteReport, REGEX_CITE
+from llm2doc.document.step_validate import validate_hallucinations
+from llm2doc.document.tools import ResearcherTools
+from llm2doc.document.template1 import ReportBodySection
 from llm2doc.document.fill_template import fill_template
 from llm2doc.entity.chat import Chat, ChatStatus
 from llm2doc.repository.chat import append_chat_message, save_chat_artifacts, update_chat_status, MessageDepth
@@ -152,16 +155,29 @@ async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str, quer
     for _ in range(5):
         try:
             async with ctx.pipeline_ctx.with_db() as db:
+                tools = ResearcherTools(ctx, db, stock_ticker, ctx.source_doc_ids)
                 title, body_sections = await writer.generate(db=db)
-                data.header.title = title
-                data.body_sections = body_sections
+
+                # 4. Hallucination Validation
+                if not await validate_hallucinations(ctx, db, writer, tools, title, body_sections):
+                    continue
+
+                # Strip citations after validation
+                data.header.title = REGEX_CITE.sub("", title).strip()
+                data.body_sections = [
+                    ReportBodySection(
+                        heading=REGEX_CITE.sub("", s.heading).strip(),
+                        content=REGEX_CITE.sub("", s.content).strip(),
+                    )
+                    for s in body_sections
+                ]
                 ctx.trace_file("output/template1_data_final.json", data.model_dump(mode="json"))
         except Exception as e:
             logger.warning("Unable to generate report", exc_info=e)
             writer.clear()
             continue
 
-        # 4. Fill Template
+        # 5. Fill Template
         await ctx.append_trace(
             {
                 "type": "filling_template",
@@ -197,6 +213,7 @@ async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str, quer
                 continue
 
             async with ctx.pipeline_ctx.with_db() as db:
+
                 def open_file(p):
                     return open(p, "rb")
 
