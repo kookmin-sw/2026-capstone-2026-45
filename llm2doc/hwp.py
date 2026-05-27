@@ -3,7 +3,7 @@ import re
 import tempfile
 
 from contextlib import contextmanager
-from typing import Callable, Mapping, Sequence, Any, NewType
+from typing import Mapping, Sequence, Any, NewType
 from PIL import Image
 from pyhwpx import Hwp
 
@@ -110,7 +110,7 @@ class HwpFile:
                     results[tmpl] = 1
         return results
 
-    def replace_templates(self, mapping: Mapping[str, None | str | Callable[["HwpFile"], Any]]):
+    def replace_templates(self, mapping: Mapping[str, None | str]):
         """
         Write template into the file.
         `mapping` key is name returned by `list_templates`.
@@ -147,14 +147,7 @@ class HwpFile:
                 if not indices and self._hwp.field_exist(name):
                     indices = [0]
 
-                if isinstance(value, str):
-                    # put_field_text(name, value) replaces all of them by default
-                    self._hwp.put_field_text(name, value)
-                elif callable(value):
-                    # For callable, we must visit each one.
-                    for idx in indices:
-                        if self._hwp.move_to_field(name, idx=idx):
-                            value(self)
+                self._hwp.put_field_text(name, value)
             else:
                 # Try finding as {{name}}
                 template_str = "{{" + name + "}}"
