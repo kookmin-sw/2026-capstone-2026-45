@@ -6,6 +6,7 @@ from openai import OpenAI
 
 from llm2doc.artifact.semantic.semantic_pipeline.semantic.semantic_types import BlockContextPayload, SemanticConfig
 
+
 class QwenAPIBackend:
     backend_name = "qwen_api"
 
@@ -68,18 +69,21 @@ class QwenAPIBackend:
         }
         return [
             {"role": "system", "content": system_prompt},
-            {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)}
+            {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
         ]
+
     def assign(self, payload: BlockContextPayload, config: SemanticConfig) -> Tuple[str, int]:
         messages = self._build_messages(payload, config)
-        
+
         started_at = time.perf_counter()
         response = self.client.chat.completions.create(
-            model=os.getenv("OPENAI_MODEL", "qwen-plus") if config.model_name == "Qwen/Qwen3.5-9B" else (os.getenv("OPENAI_MODEL") or config.model_name or "qwen-plus"),
+            model=os.getenv("OPENAI_MODEL", "qwen-plus")
+            if config.model_name == "Qwen/Qwen3.5-9B"
+            else (os.getenv("OPENAI_MODEL") or config.model_name or "qwen-plus"),
             messages=messages,
             temperature=config.temperature if config.do_sample else 0.0,
             max_tokens=config.max_new_tokens,
         )
         latency_ms = int((time.perf_counter() - started_at) * 1000)
-        
+
         return response.choices[0].message.content.strip(), latency_ms

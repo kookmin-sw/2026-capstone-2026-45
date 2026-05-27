@@ -7,7 +7,9 @@ from ..common.types import CanonicalBlock, CanonicalPage, ImageSlot, PageAnalysi
 from ..common.utils import area_ratio, infer_alignment, median_or_default, relative_gap
 
 
-def page_specs_from_analysis(pages: Sequence[CanonicalPage], analyses: Sequence[PageAnalysis]) -> List[Dict[str, object]]:
+def page_specs_from_analysis(
+    pages: Sequence[CanonicalPage], analyses: Sequence[PageAnalysis]
+) -> List[Dict[str, object]]:
     analysis_map = {analysis.page: analysis for analysis in analyses}
     specs = []
     for page in pages:
@@ -40,7 +42,11 @@ def _narrative_blocks(page: CanonicalPage) -> List[CanonicalBlock]:
     for block in page.blocks:
         if not block.text:
             continue
-        if block.canonical_label not in TEXT_LIKE_LABELS and block.generic_role not in {"main_title", "section_heading", "body"}:
+        if block.canonical_label not in TEXT_LIKE_LABELS and block.generic_role not in {
+            "main_title",
+            "section_heading",
+            "body",
+        }:
             continue
         if block.generic_role in {"metadata", "author_info", "disclaimer", "evidence", "visual"}:
             continue
@@ -73,7 +79,9 @@ def build_section_order(pages: Sequence[CanonicalPage], anchor_pages: Sequence[i
                 "subheading",
             }:
                 is_titleish = True
-            elif len(text) <= 80 and (previous_block is None or relative_gap(previous_block.bbox_px, block.bbox_px, page.height) >= 0.03):
+            elif len(text) <= 80 and (
+                previous_block is None or relative_gap(previous_block.bbox_px, block.bbox_px, page.height) >= 0.03
+            ):
                 is_titleish = True
 
             if is_titleish:
@@ -102,7 +110,9 @@ def build_section_order(pages: Sequence[CanonicalPage], anchor_pages: Sequence[i
     return sections
 
 
-def build_style_tokens(pages: Sequence[CanonicalPage], anchor_pages: Sequence[int], analyses: Sequence[PageAnalysis]) -> Dict[str, object]:
+def build_style_tokens(
+    pages: Sequence[CanonicalPage], anchor_pages: Sequence[int], analyses: Sequence[PageAnalysis]
+) -> Dict[str, object]:
     anchor_set = set(anchor_pages)
     title_heights = []
     subtitle_heights = []
@@ -137,7 +147,9 @@ def build_style_tokens(pages: Sequence[CanonicalPage], anchor_pages: Sequence[in
             if block.canonical_label == "image":
                 image_alignments.append(infer_alignment(block.bbox_norm))
 
-    analysis_column_count = median_or_default([analysis.column_count for analysis in analyses if analysis.page in anchor_set], 1.0)
+    analysis_column_count = median_or_default(
+        [analysis.column_count for analysis in analyses if analysis.page in anchor_set], 1.0
+    )
     default_alignment = Counter(image_alignments).most_common(1)[0][0] if image_alignments else "center"
     body_scale = median_or_default(body_heights, 0.028)
     title_scale = median_or_default(title_heights, body_scale * 1.8) / max(body_scale, 0.001)

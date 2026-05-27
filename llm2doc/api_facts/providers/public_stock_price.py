@@ -123,7 +123,7 @@ def item_to_market_bar(item: dict[str, Any]) -> MarketBar:
         date=str(item.get("basDt") or ""),
         stock_code=str(item.get("srtnCd") or ""),
         name=name,
-        open_price=_parse_int(item.get("mkp") or item.get("clpr")), # Index might only have clpr
+        open_price=_parse_int(item.get("mkp") or item.get("clpr")),  # Index might only have clpr
         high_price=_parse_int(item.get("hipr")),
         low_price=_parse_int(item.get("lopr")),
         close_price=_parse_int(item.get("clpr")),

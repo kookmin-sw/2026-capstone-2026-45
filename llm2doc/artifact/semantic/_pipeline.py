@@ -29,12 +29,12 @@ class SemanticArtifactPipeline(ArtifactPipeline[SemanticArtifact]):
 
     def process(self, document: DocumentContext) -> SemanticArtifact:
         ocr_artifact = document.get_artifact(OCRArtifactPipeline)
-        
+
         engine_pages: List[EnginePage] = []
         for i, ocr_page in enumerate(ocr_artifact.pages):
             page_num = i + 1
             sample_id = f"{document.doc_id}-{i:02d}"
-            
+
             raw_blocks: List[RawEngineBlock] = []
             for j, ocr_block in enumerate(ocr_page.blocks):
                 raw_blocks.append(
@@ -51,7 +51,7 @@ class SemanticArtifactPipeline(ArtifactPipeline[SemanticArtifact]):
                         raw_confidence=None,
                     )
                 )
-            
+
             engine_pages.append(
                 EnginePage(
                     engine="paddle",
@@ -67,13 +67,13 @@ class SemanticArtifactPipeline(ArtifactPipeline[SemanticArtifact]):
                     },
                 )
             )
-            
+
         canonical_pages = [build_canonical_page(page) for page in engine_pages]
-        
+
         # ReferencePipeline에서 요구하는 source_bundle 형태를 맞춘다.
         source_bundle: Dict[str, Any] = {
             "ocr_source": "llm2doc",
-            "resolved_reference_path": str(document.doc_id), # 실제 경로는 아니지만 ID로 식별
+            "resolved_reference_path": str(document.doc_id),  # 실제 경로는 아니지만 ID로 식별
             "page_sources": [
                 PageSource(
                     page_number=p.page,
@@ -87,25 +87,27 @@ class SemanticArtifactPipeline(ArtifactPipeline[SemanticArtifact]):
             ],
             "llm2doc_pages": engine_pages,
         }
-        
+
         template_dc, diagnostics, canonical_payload, passages, excluded_blocks = build_reference_outputs(
             job_id=str(document.doc_id),
             canonical_pages=canonical_pages,
             source_bundle=source_bundle,
             semantic_config=SemanticConfig(mode="qwen", runtime="api"),
         )
-        
-        return SemanticArtifact.model_validate({
-            "schema_version": "semantic-passage-v1",
-            "document_profile": {
-                "language": diagnostics["language"],
-                "page_count": len(canonical_pages),
-                "block_count": sum(len(page.blocks) for page in canonical_pages),
-                "document_family": diagnostics["document_family"],
-            },
-            "template": dataclass_to_dict(template_dc),
-            "diagnostics": diagnostics,
-            "canonical_pages": canonical_payload,
-            "passages": passages,
-            "excluded_blocks": excluded_blocks,
-        })
+
+        return SemanticArtifact.model_validate(
+            {
+                "schema_version": "semantic-passage-v1",
+                "document_profile": {
+                    "language": diagnostics["language"],
+                    "page_count": len(canonical_pages),
+                    "block_count": sum(len(page.blocks) for page in canonical_pages),
+                    "document_family": diagnostics["document_family"],
+                },
+                "template": dataclass_to_dict(template_dc),
+                "diagnostics": diagnostics,
+                "canonical_pages": canonical_payload,
+                "passages": passages,
+                "excluded_blocks": excluded_blocks,
+            }
+        )

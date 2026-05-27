@@ -117,7 +117,9 @@ def _nearby_blocks(
         and predicate(block)
         and ((block.reading_order < target.reading_order) if before else (block.reading_order > target.reading_order))
     ]
-    candidates.sort(key=lambda block: (abs(block.reading_order - target.reading_order), normalized_distance(target, block) or 1.0))
+    candidates.sort(
+        key=lambda block: (abs(block.reading_order - target.reading_order), normalized_distance(target, block) or 1.0)
+    )
     return candidates[:limit]
 
 
@@ -147,7 +149,9 @@ def _build_attachment_hints(blocks: Sequence[CanonicalBlock]) -> list[dict[str, 
     previous_table_or_chart: CanonicalBlock | None = None
     for index, block in enumerate(blocks):
         if block.canonical_label in {"table", "chart", "image"}:
-            previous_text = next((candidate for candidate in reversed(blocks[:index]) if _is_text_block(candidate)), None)
+            previous_text = next(
+                (candidate for candidate in reversed(blocks[:index]) if _is_text_block(candidate)), None
+            )
             if previous_text and same_column(block, previous_text):
                 hints.append(
                     {
@@ -212,11 +216,17 @@ def build_page_passage_payload(
         next_text = _nearby_blocks(blocks, block, before=False, predicate=_is_text_block, limit=2)
         nearby_headings = sorted(
             [candidate for candidate in blocks if candidate.block_id != block.block_id and _is_heading(candidate)],
-            key=lambda candidate: (normalized_distance(block, candidate) or 1.0, abs(block.reading_order - candidate.reading_order)),
+            key=lambda candidate: (
+                normalized_distance(block, candidate) or 1.0,
+                abs(block.reading_order - candidate.reading_order),
+            ),
         )[:2]
         nearby_evidence = sorted(
             [candidate for candidate in blocks if candidate.block_id != block.block_id and _is_evidence(candidate)],
-            key=lambda candidate: (normalized_distance(block, candidate) or 1.0, abs(block.reading_order - candidate.reading_order)),
+            key=lambda candidate: (
+                normalized_distance(block, candidate) or 1.0,
+                abs(block.reading_order - candidate.reading_order),
+            ),
         )[:2]
         block_contexts.append(
             {
@@ -227,7 +237,9 @@ def build_page_passage_payload(
                     "previous_text_blocks": [_relation_payload(block, candidate) for candidate in previous_text],
                     "next_text_blocks": [_relation_payload(block, candidate) for candidate in next_text],
                     "nearby_heading_candidates": [_relation_payload(block, candidate) for candidate in nearby_headings],
-                    "nearby_evidence_candidates": [_relation_payload(block, candidate) for candidate in nearby_evidence],
+                    "nearby_evidence_candidates": [
+                        _relation_payload(block, candidate) for candidate in nearby_evidence
+                    ],
                 },
             }
         )

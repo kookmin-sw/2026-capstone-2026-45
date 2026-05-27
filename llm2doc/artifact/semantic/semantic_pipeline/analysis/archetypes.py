@@ -1,7 +1,16 @@
 from typing import List, Sequence
 
 from ..common.types import CanonicalBlock, CanonicalPage, PageAnalysis
-from ..common.utils import EMAIL_RE, TICKER_RE, area_ratio, count_columns, detect_language, has_financial_signal, median_or_default, union_bbox
+from ..common.utils import (
+    EMAIL_RE,
+    TICKER_RE,
+    area_ratio,
+    count_columns,
+    detect_language,
+    has_financial_signal,
+    median_or_default,
+    union_bbox,
+)
 
 
 TEXT_LIKE_LABELS = {
@@ -29,16 +38,22 @@ def classify_page(page: CanonicalPage) -> PageAnalysis:
     page_area = max(1, page.width * page.height)
     blocks = page.blocks
     content_blocks = [block for block in blocks if not _is_meta_candidate(block)]
-    content_bbox = union_bbox([block.bbox_px for block in content_blocks]) if content_blocks else [0, 0, page.width, page.height]
+    content_bbox = (
+        union_bbox([block.bbox_px for block in content_blocks]) if content_blocks else [0, 0, page.width, page.height]
+    )
     table_blocks = [block for block in blocks if block.canonical_label == "table"]
     chart_blocks = [block for block in blocks if block.canonical_label == "chart"]
     image_blocks = [block for block in blocks if block.canonical_label in {"image", "chart"}]
     text_blocks = [block for block in blocks if block.canonical_label in TEXT_LIKE_LABELS]
     substantial_text_blocks = [block for block in _textual_quality_blocks(text_blocks) if len(block.text) >= 20]
 
-    table_area_ratio = round(sum(area_ratio(block.bbox_px, page.width, page.height) for block in table_blocks + chart_blocks), 4)
+    table_area_ratio = round(
+        sum(area_ratio(block.bbox_px, page.width, page.height) for block in table_blocks + chart_blocks), 4
+    )
     visual_area_ratio = round(sum(area_ratio(block.bbox_px, page.width, page.height) for block in image_blocks), 4)
-    text_area_ratio = round(sum(area_ratio(block.bbox_px, page.width, page.height) for block in substantial_text_blocks), 4)
+    text_area_ratio = round(
+        sum(area_ratio(block.bbox_px, page.width, page.height) for block in substantial_text_blocks), 4
+    )
     left_sidebar_ratio = round(
         sum(area_ratio(block.bbox_px, page.width, page.height) for block in blocks if block.bbox_norm[2] <= 0.35),
         4,
@@ -73,12 +88,10 @@ def classify_page(page: CanonicalPage) -> PageAnalysis:
         for block in blocks
         if block.canonical_label in TEXT_LIKE_LABELS.union({"table", "chart", "image"})
     )
-    main_body_present = any(
-        block.bbox_norm[0] >= 0.32 and len(block.text) >= 40
-        for block in substantial_text_blocks
-    )
+    main_body_present = any(block.bbox_norm[0] >= 0.32 and len(block.text) >= 40 for block in substantial_text_blocks)
     bottom_compliance_block = any(
-        block.bbox_norm[1] >= 0.6 and (
+        block.bbox_norm[1] >= 0.6
+        and (
             block.raw_label in {"list", "fnote", "vision_footnote"}
             or any(keyword in block.text.lower() for keyword in compliance_keywords)
         )
@@ -148,7 +161,9 @@ def detect_document_family(pages: Sequence[CanonicalPage], analyses: Sequence[Pa
         return "financial_report"
 
     total_tables = sum(1 for page in pages for block in page.blocks if block.canonical_label == "table")
-    total_text_blocks = sum(1 for page in pages for block in page.blocks if block.text and block.canonical_label in TEXT_LIKE_LABELS)
+    total_text_blocks = sum(
+        1 for page in pages for block in page.blocks if block.text and block.canonical_label in TEXT_LIKE_LABELS
+    )
     if total_tables >= 1 and total_text_blocks <= 1:
         return "form"
 

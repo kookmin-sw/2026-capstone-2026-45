@@ -150,10 +150,14 @@ def _normalize_generated_role_level(value: Optional[str]) -> Optional[str]:
 def enrich_generated_role(decision: RoleDecision) -> RoleDecision:
     generated_role_name = _sanitize_generated_role_name(decision.generated_role_name)
     if generated_role_name is None:
-        generated_role_name = decision.domain_role or _GENERATED_ROLE_NAME_BY_GENERIC.get(decision.generic_role, "unknown_block")
+        generated_role_name = decision.domain_role or _GENERATED_ROLE_NAME_BY_GENERIC.get(
+            decision.generic_role, "unknown_block"
+        )
     generated_description = (decision.generated_role_description or "").strip()
     if not generated_description:
-        generated_description = _ROLE_DESCRIPTION_BY_DOMAIN.get(decision.domain_role) or _ROLE_DESCRIPTION_BY_GENERIC.get(
+        generated_description = _ROLE_DESCRIPTION_BY_DOMAIN.get(
+            decision.domain_role
+        ) or _ROLE_DESCRIPTION_BY_GENERIC.get(
             decision.generic_role,
             _ROLE_DESCRIPTION_BY_GENERIC["unknown"],
         )

@@ -88,7 +88,9 @@ When you are ready, output ONLY a JSON object with the following structure:
 
     ctx.trace_file("llm/narrative_system_prompt.txt", system_prompt)
 
-    user_prompt = query if query else f"Write a research report for {company_name} ({ticker}) based on available evidence."
+    user_prompt = (
+        query if query else f"Write a research report for {company_name} ({ticker}) based on available evidence."
+    )
 
     messages = [
         {"role": "system", "content": system_prompt},
@@ -108,8 +110,8 @@ When you are ready, output ONLY a JSON object with the following structure:
         )
         response = await client.chat.completions.create(
             model=model,
-            messages=messages, # type: ignore
-            tools=tool_definitions, # type: ignore
+            messages=messages,  # type: ignore
+            tools=tool_definitions,  # type: ignore
             tool_choice="auto",
         )
 
@@ -169,7 +171,7 @@ When you are ready, output ONLY a JSON object with the following structure:
 
     # Parse final response
     last_content = messages[-1]["content"] if isinstance(messages[-1], dict) else messages[-1].content
-    
+
     # Try to extract JSON
     try:
         # Simple extraction if it's wrapped in markdown
@@ -179,7 +181,7 @@ When you are ready, output ONLY a JSON object with the following structure:
             json_str = last_content.split("```")[1].split("```")[0].strip()
         else:
             json_str = last_content.strip()
-            
+
         result_json = json.loads(json_str)
         ctx.trace_file("llm/narrative_parsed_result.json", result_json)
         title = result_json.get("title", f"{company_name} 리포트")
