@@ -4,12 +4,14 @@ import tempfile
 
 from contextlib import contextmanager
 from typing import Mapping, Sequence, Any, NewType
+from threading import Lock
 from PIL import Image
 from pyhwpx import Hwp
 
 from llm2doc.util import validate_type
 
 
+HWP_LOCK = Lock()
 REGEX_TABLE_TMPL = re.compile(r"\{\{표:.*?\}\}")
 REGEX_RICH_TAG = re.compile(r"(</?[buBU](?:\s+[^>]*)?>)")
 
@@ -31,17 +33,18 @@ class HwpFile:
         Open the specified HWP file.
         Yields a HwpFile instance.
         """
-        hwp = Hwp(visible=debug)
-        abs_path = os.path.abspath(path)
-        if not hwp.open(abs_path):
-            hwp.quit()
-            raise FileNotFoundError(f"Failed to open HWP file: {abs_path}")
+        with HWP_LOCK:
+            hwp = Hwp(visible=debug)
+            abs_path = os.path.abspath(path)
+            if not hwp.open(abs_path):
+                hwp.quit()
+                raise FileNotFoundError(f"Failed to open HWP file: {abs_path}")
 
-        hwp_file = cls(hwp, debug)
-        try:
-            yield hwp_file
-        finally:
-            hwp.quit()
+            hwp_file = cls(hwp, debug)
+            try:
+                yield hwp_file
+            finally:
+                hwp.quit()
 
     def save_as(self, path: str, arg: str = ""):
         """
