@@ -2,19 +2,20 @@ import logging
 import asyncio
 import tempfile
 import os
+import fitz
 
 from llm2doc.context.write import WriteContext
-from llm2doc.entity.chat import Chat, ChatStatus
-from llm2doc.repository.chat import update_chat_status
-
+from llm2doc.crawl_news import search_naver_news
 from llm2doc.document.collector import Template1Collector
 from llm2doc.document.evidence import EvidenceManager
 from llm2doc.document.step_select_company import step_resolve_company_for_chat
-from llm2doc.document.step_write import step_generate_report_narrative
+from llm2doc.document.step_write import StepWriteReport
 from llm2doc.document.fill_template import fill_template
-from llm2doc.repository.chat import append_chat_message, MessageDepth
+from llm2doc.entity.chat import Chat, ChatStatus
+from llm2doc.repository.chat import append_chat_message, save_chat_artifacts, update_chat_status, MessageDepth
 from llm2doc.repository.news import add_news_meta
-from llm2doc.crawl_news._search import search_naver_news
+from llm2doc.repository.file import create_file
+from llm2doc.util import validate_type
 
 logger = logging.getLogger(__name__)
 
@@ -139,67 +140,94 @@ async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str, quer
             "component": "step_run_template1_pipeline",
         }
     )
-    async with ctx.pipeline_ctx.with_db() as db:
-        title, body_sections = await step_generate_report_narrative(
-            ctx=ctx,
-            db=db,
-            ticker=stock_ticker,
-            company_name=data.company.name,
-            doc_ids=ctx.source_doc_ids,
-            query=query,
-        )
-        data.header.title = title
-        data.body_sections = body_sections
-        ctx.trace_file("output/template1_data_final.json", data.model_dump(mode="json"))
 
-    # 4. Fill Template
-    await ctx.append_trace(
-        {
-            "type": "filling_template",
-            "component": "step_run_template1_pipeline",
-            "template_id": 1,
-        }
+    writer = StepWriteReport(
+        ctx=ctx,
+        ticker=stock_ticker,
+        company_name=data.company.name,
+        doc_ids=ctx.source_doc_ids,
+        query=query,
     )
 
-    with tempfile.TemporaryDirectory() as tmp_dir:
-        hwp_path = os.path.join(tmp_dir, "output.hwp")
-        pdf_path = os.path.join(tmp_dir, "output.pdf")
+    for _ in range(5):
+        try:
+            async with ctx.pipeline_ctx.with_db() as db:
+                title, body_sections = await writer.generate(db=db)
+                data.header.title = title
+                data.body_sections = body_sections
+                ctx.trace_file("output/template1_data_final.json", data.model_dump(mode="json"))
+        except Exception as e:
+            logger.warning("Unable to generate report", exc_info=e)
+            writer.clear()
+            continue
 
-        await asyncio.to_thread(fill_template, [hwp_path, pdf_path], 1, data)
-
-        # Persistence
+        # 4. Fill Template
         await ctx.append_trace(
             {
-                "type": "saving_artifacts",
+                "type": "filling_template",
                 "component": "step_run_template1_pipeline",
+                "template_id": 1,
             }
         )
-        from llm2doc.repository.file import create_file
-        from llm2doc.repository.chat import save_chat_artifacts, update_chat_status
 
-        async with ctx.pipeline_ctx.with_db() as db:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            hwp_path = os.path.join(tmp_dir, "output.hwp")
+            pdf_path = os.path.join(tmp_dir, "output.pdf")
 
-            def open_file(p):
-                return open(p, "rb")
+            await asyncio.to_thread(fill_template, [hwp_path, pdf_path], 1, data)
 
-            hwp_file_io = await asyncio.to_thread(open_file, hwp_path)
-            pdf_file_io = await asyncio.to_thread(open_file, pdf_path)
+            # Persistence
+            await ctx.append_trace(
+                {
+                    "type": "saving_artifacts",
+                    "component": "step_run_template1_pipeline",
+                }
+            )
 
-            try:
-                hwp_file = await create_file(db, hwp_file_io, mime_type="application/x-hwp", extension=".hwp")
-                pdf_file = await create_file(db, pdf_file_io, mime_type="application/pdf", extension=".pdf")
+            if 1 < await asyncio.to_thread(count_pdf_pages, pdf_path):
+                await ctx.append_trace(
+                    {
+                        "type": "page_overflow",
+                        "component": "step_run_template1_pipeline",
+                        "template_id": ctx.template_id,
+                    }
+                )
+                writer.flag_shorter = True
+                writer.clear()
+                continue
 
-                await save_chat_artifacts(db, ctx.chat_id, hwp_file.file_id, pdf_file.file_id)
-                await update_chat_status(db, ctx.chat_id, ChatStatus.COMPLETED)
-                await db.commit()
-            finally:
-                hwp_file_io.close()
-                pdf_file_io.close()
+            async with ctx.pipeline_ctx.with_db() as db:
+                def open_file(p):
+                    return open(p, "rb")
 
-    await ctx.append_trace(
-        {
-            "type": "run_completed",
-            "component": "step_run_template1_pipeline",
-            "template_id": ctx.template_id,
-        }
-    )
+                hwp_file_io = await asyncio.to_thread(open_file, hwp_path)
+                pdf_file_io = await asyncio.to_thread(open_file, pdf_path)
+
+                try:
+                    hwp_file = await create_file(db, hwp_file_io, mime_type="application/x-hwp", extension=".hwp")
+                    pdf_file = await create_file(db, pdf_file_io, mime_type="application/pdf", extension=".pdf")
+
+                    await save_chat_artifacts(db, ctx.chat_id, hwp_file.file_id, pdf_file.file_id)
+                    await update_chat_status(db, ctx.chat_id, ChatStatus.COMPLETED)
+                    await db.commit()
+                finally:
+                    hwp_file_io.close()
+                    pdf_file_io.close()
+
+        await ctx.append_trace(
+            {
+                "type": "run_completed",
+                "component": "step_run_template1_pipeline",
+                "template_id": ctx.template_id,
+            }
+        )
+
+        # Successful
+        return
+
+    raise ValueError("Retry max count reached")
+
+
+def count_pdf_pages(path: str):
+    with fitz.open(path, filetype="PDF") as doc:
+        return validate_type(doc.page_count, int)
