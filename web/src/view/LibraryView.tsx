@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ConfirmDeleteModal } from "#root/component/ConfirmDeleteModal.tsx";
 import { DocumentCard } from "#root/component/DocumentCard.tsx";
 import { DocumentCardList } from "#root/component/DocumentCardList.tsx";
+import { DocumentPreviewModal } from "#root/component/DocumentPreviewModal.tsx";
 import { EmptyDocumentList } from "#root/component/EmptyDocumentList.tsx";
 import { RenameDocumentModal } from "#root/component/RenameDocumentModal.tsx";
 import { useMutateCreateDocument } from "#root/query/createDocument";
@@ -24,6 +25,10 @@ export const LibraryView = () => {
 	const [deleteModalDoc, setDeleteModalDoc] = useState<{
 		docId: number;
 		displayName: string;
+	} | null>(null);
+	const [previewInfo, setPreviewInfo] = useState<{
+		id: number;
+		pagesCnt: number;
 	} | null>(null);
 
 	const docs: DocumentListEntry[] = data?.docs ?? [];
@@ -94,7 +99,9 @@ export const LibraryView = () => {
 							<DocumentCard
 								key={doc.doc_id}
 								document={doc}
-								onOpen={() => {}}
+								onOpen={() =>
+									setPreviewInfo({ id: doc.doc_id, pagesCnt: doc.pages_cnt })
+								}
 								buttons={[
 									{
 										variant: "light",
@@ -131,6 +138,12 @@ export const LibraryView = () => {
 					onConfirm={handleConfirmDelete}
 				/>
 			)}
+			<DocumentPreviewModal
+				docId={previewInfo?.id ?? null}
+				pagesCnt={previewInfo?.pagesCnt}
+				visible={previewInfo !== null}
+				onClose={() => setPreviewInfo(null)}
+			/>
 		</div>
 	);
 };

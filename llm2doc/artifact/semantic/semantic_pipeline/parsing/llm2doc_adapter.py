@@ -145,11 +145,7 @@ def save_llm2doc_artifacts(pages: List[EnginePage], artifact_dir: Path) -> None:
             except json.JSONDecodeError:
                 payload = page_json
 
-            rendered = (
-                json.dumps(payload, ensure_ascii=False, indent=2)
-                if not isinstance(payload, str)
-                else payload
-            )
+            rendered = json.dumps(payload, ensure_ascii=False, indent=2) if not isinstance(payload, str) else payload
             (raw_paddle_dir / f"{sample_id}.json").write_text(rendered, encoding="utf-8")
 
         page_markdown = page.metadata.get("markdown")

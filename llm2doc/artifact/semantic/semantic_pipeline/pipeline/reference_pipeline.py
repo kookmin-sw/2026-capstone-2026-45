@@ -34,9 +34,7 @@ def load_llm2doc_paddle_pages(reference_path: str, llm2doc_root: str) -> Tuple[L
     canonical_pages = [build_canonical_page(page) for page in paddle_pages]
     source_bundle: Dict[str, Any] = {
         "ocr_source": "llm2doc",
-        "resolved_reference_path": str(
-            resolve_llm2doc_reference_path(reference_path, llm2doc_root).resolve()
-        ),
+        "resolved_reference_path": str(resolve_llm2doc_reference_path(reference_path, llm2doc_root).resolve()),
         "page_sources": build_llm2doc_page_sources(reference_path, llm2doc_root, paddle_pages),
         "llm2doc_pages": paddle_pages,
     }
@@ -77,7 +75,9 @@ def build_reference_outputs(
     canonical_pages: List[CanonicalPage],
     source_bundle: Dict[str, Any],
     semantic_config: Optional[SemanticConfig] = None,
-) -> Tuple[ReferenceTemplate, Dict[str, object], List[Dict[str, object]], List[Dict[str, object]], List[Dict[str, object]]]:
+) -> Tuple[
+    ReferenceTemplate, Dict[str, object], List[Dict[str, object]], List[Dict[str, object]], List[Dict[str, object]]
+]:
     analyses = [classify_page(page) for page in canonical_pages]
     document_family = detect_document_family(canonical_pages, analyses)
     language = detect_language_from_pages(canonical_pages)
@@ -155,9 +155,7 @@ def build_reference_outputs(
         },
     }
     diagnostics["semantic"] = {
-        key: value
-        for key, value in dataclass_to_dict(semantic_summary).items()
-        if key != "trace"
+        key: value for key, value in dataclass_to_dict(semantic_summary).items() if key != "trace"
     }
     if semantic_summary.trace:
         diagnostics["semantic_trace"] = [dataclass_to_dict(entry) for entry in semantic_summary.trace]
@@ -190,7 +188,14 @@ def build_reference_template(
     reference_path: str,
     semantic_config: Optional[SemanticConfig] = None,
     llm2doc_root: Optional[str] = None,
-) -> Tuple[ReferenceTemplate, Dict[str, object], List[Dict[str, object]], List[Dict[str, object]], List[Dict[str, object]], Dict[str, Any]]:
+) -> Tuple[
+    ReferenceTemplate,
+    Dict[str, object],
+    List[Dict[str, object]],
+    List[Dict[str, object]],
+    List[Dict[str, object]],
+    Dict[str, Any],
+]:
     if not llm2doc_root:
         raise ValueError("llm2doc_root is required for semantic_pipeline")
 

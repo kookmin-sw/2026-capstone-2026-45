@@ -9,7 +9,11 @@ from llm2doc.artifact.semantic.semantic_pipeline.semantic.semantic_backends.qwen
 from llm2doc.artifact.semantic.semantic_pipeline.semantic.semantic_context import build_block_context
 from llm2doc.artifact.semantic.semantic_pipeline.semantic.semantic_engine import resolve_block_decision
 from llm2doc.artifact.semantic.semantic_pipeline.semantic.semantic_schema import enrich_generated_role
-from llm2doc.artifact.semantic.semantic_pipeline.semantic.semantic_types import RoleDecision, SemanticConfig, SemanticRunSummary
+from llm2doc.artifact.semantic.semantic_pipeline.semantic.semantic_types import (
+    RoleDecision,
+    SemanticConfig,
+    SemanticRunSummary,
+)
 from llm2doc.artifact.semantic.semantic_pipeline.common.types import CanonicalBlock, CanonicalPage, PageAnalysis
 
 
@@ -247,12 +251,7 @@ def apply_financial_semantic_overlay(
         progress_bar.close()
 
     _assign_section_ids(pages)
-    needs_review_count = sum(
-        1
-        for page in pages
-        for block in page.blocks
-        if block.semantic_needs_review
-    )
+    needs_review_count = sum(1 for page in pages for block in page.blocks if block.semantic_needs_review)
     return SemanticRunSummary(
         mode=config.mode,
         backend=backend_name_str,

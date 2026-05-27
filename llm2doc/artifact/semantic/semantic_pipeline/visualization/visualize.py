@@ -186,7 +186,9 @@ def _role_label(generic_role: Optional[str], domain_role: Optional[str]) -> str:
     return "%s / %s" % (generic_role or "-", domain_role or "-")
 
 
-def _meaning_for_role(generic_role: Optional[str], domain_role: Optional[str], generated_role_name: Optional[str] = None) -> str:
+def _meaning_for_role(
+    generic_role: Optional[str], domain_role: Optional[str], generated_role_name: Optional[str] = None
+) -> str:
     pieces: List[str] = []
     if domain_role and domain_role in DOMAIN_ROLE_MEANINGS:
         pieces.append(DOMAIN_ROLE_MEANINGS[domain_role])
@@ -293,6 +295,7 @@ def _summary_cards(template: Dict[str, object]) -> str:
         )
     return "\n".join(cards)
 
+
 def _section_order_html(template: Dict[str, object]) -> str:
     sections = template.get("section_order", [])
     if not sections:
@@ -334,6 +337,7 @@ def _semantic_cards(diagnostics: Dict[str, object]) -> str:
             % (_escape(label), _escape(_format_value(value)), _escape(hint))
         )
     return "\n".join(cards)
+
 
 def _style_tokens_html(template: Dict[str, object]) -> str:
     tokens = template.get("style_tokens", {})
@@ -398,7 +402,7 @@ def _confidence_summary_html(template: Dict[str, object]) -> str:
         )
     table = (
         '<table class="grid-table"><thead><tr><th>Field</th><th>Value</th><th>Meaning</th></tr></thead>'
-        '<tbody>%s</tbody></table>' % "".join(rows)
+        "<tbody>%s</tbody></table>" % "".join(rows)
     )
     return '<div class="table-wrap">%s</div>' % table
 
@@ -410,7 +414,7 @@ def _page_analysis_html(diagnostics: Dict[str, object]) -> str:
     rows = []
     for analysis in analyses:
         rows.append(
-            '<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>'
+            "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
             % (
                 _escape(_format_value(analysis.get("page"))),
                 _escape(analysis.get("page_archetype")),
@@ -422,7 +426,7 @@ def _page_analysis_html(diagnostics: Dict[str, object]) -> str:
         )
     table = (
         '<table class="grid-table"><thead><tr><th>Page</th><th>Archetype</th><th>Columns</th><th>Quality</th><th>Layout</th><th>Warnings</th></tr></thead>'
-        '<tbody>%s</tbody></table>' % "".join(rows)
+        "<tbody>%s</tbody></table>" % "".join(rows)
     )
     return '<div class="table-wrap">%s</div>' % table
 
@@ -434,7 +438,7 @@ def _ingest_html(diagnostics: Dict[str, object]) -> str:
     rows = []
     for key, value in ingest.items():
         rows.append(
-            '<tr><td>%s</td><td>%s</td></tr>'
+            "<tr><td>%s</td><td>%s</td></tr>"
             % (
                 _escape(key),
                 _escape(_format_value(value)),
@@ -442,14 +446,19 @@ def _ingest_html(diagnostics: Dict[str, object]) -> str:
         )
     table = (
         '<table class="grid-table"><thead><tr><th>Field</th><th>Value</th></tr></thead>'
-        '<tbody>%s</tbody></table>' % "".join(rows)
+        "<tbody>%s</tbody></table>" % "".join(rows)
     )
     return '<div class="table-wrap">%s</div>' % table
 
 
-def _breakdown_table_html(title: str, data: Dict[str, object], meaning_map: Dict[str, str], total: float, empty_message: str) -> str:
+def _breakdown_table_html(
+    title: str, data: Dict[str, object], meaning_map: Dict[str, str], total: float, empty_message: str
+) -> str:
     if not data:
-        return '<div class="subpanel"><h3>%s</h3><div class="empty">%s</div></div>' % (_escape(title), _escape(empty_message))
+        return '<div class="subpanel"><h3>%s</h3><div class="empty">%s</div></div>' % (
+            _escape(title),
+            _escape(empty_message),
+        )
     rows = []
     for key, value in sorted(data.items(), key=lambda item: (-float(item[1]), item[0])):
         share = "-"
@@ -470,7 +479,7 @@ def _breakdown_table_html(title: str, data: Dict[str, object], meaning_map: Dict
         )
     table = (
         '<div class="subpanel"><h3>%s</h3><div class="table-wrap"><table class="grid-table">'
-        '<thead><tr><th>Key</th><th>Count</th><th>Share</th><th>Meaning</th></tr></thead><tbody>%s</tbody></table></div></div>'
+        "<thead><tr><th>Key</th><th>Count</th><th>Share</th><th>Meaning</th></tr></thead><tbody>%s</tbody></table></div></div>"
         % (_escape(title), "".join(rows))
     )
     return table
@@ -507,7 +516,7 @@ def _semantic_metric_table_html(diagnostics: Dict[str, object]) -> str:
         )
     table = (
         '<table class="grid-table"><thead><tr><th>Metric</th><th>Value</th><th>Meaning</th></tr></thead>'
-        '<tbody>%s</tbody></table>' % "".join(rows)
+        "<tbody>%s</tbody></table>" % "".join(rows)
     )
     return '<div class="table-wrap">%s</div>' % table
 
@@ -520,7 +529,10 @@ def _overlay_boxes(blocks: List[Dict[str, object]]) -> str:
         width = max(0.0, x2 - x1)
         height = max(0.0, y2 - y1)
         label = "%s | %s" % (
-            block.get("generated_role_name") or block.get("domain_role") or block.get("generic_role") or block.get("canonical_label"),
+            block.get("generated_role_name")
+            or block.get("domain_role")
+            or block.get("generic_role")
+            or block.get("canonical_label"),
             block.get("block_id"),
         )
         tooltip = "%s\nsource=%s\nconfidence=%s\n%s" % (
@@ -548,12 +560,20 @@ def _overlay_boxes(blocks: List[Dict[str, object]]) -> str:
 
 
 def _block_inspect_html(block: Dict[str, object]) -> str:
-    summary = '<div class="inspect-grid">'         '<div><strong>Section</strong><div>%s</div></div>'         '<div><strong>Purpose</strong><div>%s</div></div>'         '<div><strong>Used For Generation</strong><div>%s</div></div>'         '<div><strong>Needs Review</strong><div>%s</div></div>'         '</div>' % (
+    summary = (
+        '<div class="inspect-grid">'
+        "<div><strong>Section</strong><div>%s</div></div>"
+        "<div><strong>Purpose</strong><div>%s</div></div>"
+        "<div><strong>Used For Generation</strong><div>%s</div></div>"
+        "<div><strong>Needs Review</strong><div>%s</div></div>"
+        "</div>"
+        % (
             _escape(block.get("section_id") or "-"),
             _escape(block.get("section_purpose") or "-"),
             _escape(_format_value(block.get("used_for_generation"))),
             _escape(_format_value(block.get("semantic_needs_review"))),
         )
+    )
     return '<details class="inspect"><summary>Inspect</summary>%s%s</details>' % (summary, _json_pre(block))
 
 
@@ -561,10 +581,10 @@ def _block_rows(blocks: List[Dict[str, object]]) -> str:
     rows = []
     for block in blocks:
         rows.append(
-            '<tr>'
-            '<td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>'
+            "<tr>"
+            "<td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
             '<td>%s</td><td class="meaning-cell">%s</td><td class="text-cell">%s</td><td>%s</td>'
-            '</tr>'
+            "</tr>"
             % (
                 _escape(_format_value(block.get("reading_order"))),
                 _escape(block.get("block_id")),
@@ -573,7 +593,11 @@ def _block_rows(blocks: List[Dict[str, object]]) -> str:
                 _badge_for_source(block.get("semantic_source")),
                 _escape(_format_value(block.get("role_confidence"))),
                 _escape(block.get("generated_role_name") or "-"),
-                _escape(_meaning_for_role(block.get("generic_role"), block.get("domain_role"), block.get("generated_role_name"))),
+                _escape(
+                    _meaning_for_role(
+                        block.get("generic_role"), block.get("domain_role"), block.get("generated_role_name")
+                    )
+                ),
                 _escape(_preview_text(block.get("text"), 220)),
                 _block_inspect_html(block),
             )
@@ -581,7 +605,9 @@ def _block_rows(blocks: List[Dict[str, object]]) -> str:
     return "".join(rows)
 
 
-def _semantic_overlay_table_html(semantic_overlay: List[Dict[str, object]], block_lookup: Dict[str, Dict[str, object]]) -> str:
+def _semantic_overlay_table_html(
+    semantic_overlay: List[Dict[str, object]], block_lookup: Dict[str, Dict[str, object]]
+) -> str:
     if not semantic_overlay:
         return '<div class="empty">No semantic overlay available.</div>'
 
@@ -600,10 +626,10 @@ def _semantic_overlay_table_html(semantic_overlay: List[Dict[str, object]], bloc
         meaning = _meaning_for_role(entry.get("generic_role"), entry.get("domain_role"), generated_role_name)
         source_meaning = _meaning_for_source(entry.get("semantic_source"), entry.get("semantic_fallback_reason"))
         rows.append(
-            '<tr>'
-            '<td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>'
+            "<tr>"
+            "<td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
             '<td>%s</td><td>%s</td><td class="meaning-cell">%s</td><td class="text-cell">%s</td><td>%s</td>'
-            '</tr>'
+            "</tr>"
             % (
                 _escape(entry.get("block_id")),
                 _escape(_format_value(entry.get("page") or block.get("page"))),
@@ -619,7 +645,7 @@ def _semantic_overlay_table_html(semantic_overlay: List[Dict[str, object]], bloc
         )
     table = (
         '<table class="grid-table"><thead><tr><th>Block ID</th><th>Page</th><th>Final Role</th><th>Generated Role</th><th>Source</th><th>Confidence</th><th>Section</th><th>Meaning</th><th>Text</th><th>Inspect</th></tr></thead>'
-        '<tbody>%s</tbody></table>' % "".join(rows)
+        "<tbody>%s</tbody></table>" % "".join(rows)
     )
     return '<div class="table-wrap">%s</div>' % table
 
@@ -629,14 +655,18 @@ def _trace_inspect_html(entry: Dict[str, object]) -> str:
     parsed = entry.get("parsed_decision") or {}
     applied = entry.get("applied_decision") or {}
     sections = [
-        '<div class="inspect-section"><strong>Target Block</strong>%s</div>' % _json_pre(input_payload.get("target_block", {})),
-        '<div class="inspect-section"><strong>Structural Relations</strong>%s</div>' % _json_pre(input_payload.get("structural_relations", {})),
+        '<div class="inspect-section"><strong>Target Block</strong>%s</div>'
+        % _json_pre(input_payload.get("target_block", {})),
+        '<div class="inspect-section"><strong>Structural Relations</strong>%s</div>'
+        % _json_pre(input_payload.get("structural_relations", {})),
         '<div class="inspect-section"><strong>Parsed Decision</strong>%s</div>' % _json_pre(parsed),
         '<div class="inspect-section"><strong>Applied Decision</strong>%s</div>' % _json_pre(applied),
     ]
     raw_response = entry.get("raw_response")
     if raw_response is not None:
-        sections.append('<div class="inspect-section"><strong>Raw Response</strong><pre>%s</pre></div>' % _escape(raw_response))
+        sections.append(
+            '<div class="inspect-section"><strong>Raw Response</strong><pre>%s</pre></div>' % _escape(raw_response)
+        )
     return '<details class="inspect"><summary>Inspect</summary>%s</details>' % "".join(sections)
 
 
@@ -666,17 +696,17 @@ def _trace_rows(trace_entries: List[Dict[str, object]]) -> str:
             _preview_text(target.get("text"), 120),
         )
         rows.append(
-            '<tr>'
+            "<tr>"
             '<td>%s</td><td class="text-cell">%s</td><td>%s<div class="cell-sub">generated=%s · latency=%s ms</div></td>'
             '<td class="meaning-cell">%s</td><td class="meaning-cell">%s</td><td>%s</td>'
-            '</tr>'
+            "</tr>"
             % (
                 _escape(entry.get("block_id")),
                 _escape(context_summary),
                 _escape(result_label),
                 _escape(generated_role_name or "-"),
                 _escape(_format_value(entry.get("latency_ms"))),
-                _escape((applied.get("reason") or parsed.get("reason") or "-") ),
+                _escape((applied.get("reason") or parsed.get("reason") or "-")),
                 _escape("%s %s" % (result_meaning, source_meaning if source_meaning != "-" else "")),
                 _trace_inspect_html(entry),
             )
@@ -689,7 +719,7 @@ def _trace_table_html(trace_entries: Optional[List[Dict[str, object]]]) -> str:
         return '<div class="empty">No semantic trace available.</div>'
     table = (
         '<table class="grid-table"><thead><tr><th>Block ID</th><th>Input Snapshot</th><th>Result</th><th>Why It Happened</th><th>What It Means</th><th>Inspect</th></tr></thead>'
-        '<tbody>%s</tbody></table>' % _trace_rows(trace_entries)
+        "<tbody>%s</tbody></table>" % _trace_rows(trace_entries)
     )
     return '<div class="table-wrap">%s</div>' % table
 
@@ -703,7 +733,13 @@ def _raw_json_panel(title: str, payload: object, open_by_default: bool = False) 
     )
 
 
-def _raw_json_panels_html(template: Dict[str, object], canonical_pages: List[Dict[str, object]], diagnostics: Dict[str, object], semantic_overlay: List[Dict[str, object]], semantic_trace: Optional[List[Dict[str, object]]]) -> str:
+def _raw_json_panels_html(
+    template: Dict[str, object],
+    canonical_pages: List[Dict[str, object]],
+    diagnostics: Dict[str, object],
+    semantic_overlay: List[Dict[str, object]],
+    semantic_trace: Optional[List[Dict[str, object]]],
+) -> str:
     panels = [
         _raw_json_panel("reference_template.json", template),
         _raw_json_panel("canonical_pages.json", canonical_pages),
@@ -746,17 +782,14 @@ def render_reference_visualization(
         preview_path = rendered_reference_pages.get(page.get("page")) or _preview_path(artifact_root, sample_id)
         preview_html = '<div class="preview-missing">No preview image found.</div>'
         if preview_path:
-            preview_html = (
-                '<div class="preview-stage"><img src="%s" alt="%s" class="preview-image"/>%s</div>'
-                % (
-                    _escape(_image_data_uri(preview_path)),
-                    _escape(sample_id),
-                    _overlay_boxes(page.get("blocks", [])),
-                )
+            preview_html = '<div class="preview-stage"><img src="%s" alt="%s" class="preview-image"/>%s</div>' % (
+                _escape(_image_data_uri(preview_path)),
+                _escape(sample_id),
+                _overlay_boxes(page.get("blocks", [])),
             )
         block_table = (
             '<div class="table-wrap"><table class="grid-table"><thead><tr><th>Order</th><th>Block ID</th><th>Label</th><th>Final Role</th><th>Source</th><th>Confidence</th><th>Generated Role</th><th>Meaning</th><th>Text</th><th>Inspect</th></tr></thead>'
-            '<tbody>%s</tbody></table></div>' % _block_rows(page.get("blocks", []))
+            "<tbody>%s</tbody></table></div>" % _block_rows(page.get("blocks", []))
         )
         page_sections.append(
             '<section class="page-section">'

@@ -3,7 +3,6 @@ import { useAppStore } from "#root/store/useAppStore";
 const NAME_MAP = {
 	LIBRARY: "문서 목록",
 	NEW_CHAT: "새 채팅",
-	//TODO: 채팅 제목 표시
 	CHAT: "채팅",
 };
 

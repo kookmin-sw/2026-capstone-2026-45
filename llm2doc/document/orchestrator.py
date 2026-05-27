@@ -178,7 +178,10 @@ async def step_run_template1_pipeline(ctx: WriteContext, stock_ticker: str, quer
         from llm2doc.repository.chat import save_chat_artifacts, update_chat_status
 
         async with ctx.pipeline_ctx.with_db() as db:
-            def open_file(p): return open(p, "rb")
+
+            def open_file(p):
+                return open(p, "rb")
+
             hwp_file_io = await asyncio.to_thread(open_file, hwp_path)
             pdf_file_io = await asyncio.to_thread(open_file, pdf_path)
 

@@ -126,7 +126,10 @@ def _neighbor_payload(target: CanonicalBlock, candidate: CanonicalBlock, relatio
 def _top_k(candidates: List[CanonicalBlock], target: CanonicalBlock, k: int) -> List[CanonicalBlock]:
     return sorted(
         candidates,
-        key=lambda candidate: (_candidate_score(target, candidate), abs(target.reading_order - candidate.reading_order)),
+        key=lambda candidate: (
+            _candidate_score(target, candidate),
+            abs(target.reading_order - candidate.reading_order),
+        ),
     )[:k]
 
 
@@ -150,22 +153,38 @@ def build_block_context(
     block_index_map = {current.block_id: index for index, current in enumerate(blocks)}
     zone_tags = _zone_tags_for_block(block)
     previous_text = _top_k(
-        [candidate for candidate in blocks if candidate.reading_order < block.reading_order and _is_text_candidate(candidate)],
+        [
+            candidate
+            for candidate in blocks
+            if candidate.reading_order < block.reading_order and _is_text_candidate(candidate)
+        ],
         block,
         2,
     )
     next_text = _top_k(
-        [candidate for candidate in blocks if candidate.reading_order > block.reading_order and _is_text_candidate(candidate)],
+        [
+            candidate
+            for candidate in blocks
+            if candidate.reading_order > block.reading_order and _is_text_candidate(candidate)
+        ],
         block,
         2,
     )
     nearest_heading = _top_k(
-        [candidate for candidate in blocks if candidate.block_id != block.block_id and _is_heading_candidate(candidate)],
+        [
+            candidate
+            for candidate in blocks
+            if candidate.block_id != block.block_id and _is_heading_candidate(candidate)
+        ],
         block,
         1,
     )
     nearest_evidence = _top_k(
-        [candidate for candidate in blocks if candidate.block_id != block.block_id and _is_evidence_candidate(candidate)],
+        [
+            candidate
+            for candidate in blocks
+            if candidate.block_id != block.block_id and _is_evidence_candidate(candidate)
+        ],
         block,
         2,
     )
@@ -225,12 +244,18 @@ def build_block_context(
     }
     structural_relations = {
         "distance_to_nearest_heading": _safe_distance(block, nearest_heading_block) if nearest_heading_block else None,
-        "distance_to_nearest_evidence": _safe_distance(block, nearest_evidence_block) if nearest_evidence_block else None,
+        "distance_to_nearest_evidence": _safe_distance(block, nearest_evidence_block)
+        if nearest_evidence_block
+        else None,
         "same_column_as_nearest_heading": _same_column(block, nearest_heading_block) if nearest_heading_block else None,
         "same_column_as_previous_text": _same_column(block, previous_text_block) if previous_text_block else None,
         "same_column_as_next_text": _same_column(block, next_text_block) if next_text_block else None,
-        "overlap_ratio_with_nearest_heading": _safe_overlap(block, nearest_heading_block) if nearest_heading_block else None,
-        "overlap_ratio_with_nearest_evidence": _safe_overlap(block, nearest_evidence_block) if nearest_evidence_block else None,
+        "overlap_ratio_with_nearest_heading": _safe_overlap(block, nearest_heading_block)
+        if nearest_heading_block
+        else None,
+        "overlap_ratio_with_nearest_evidence": _safe_overlap(block, nearest_evidence_block)
+        if nearest_evidence_block
+        else None,
         "relative_order_from_nearest_heading": (
             block.reading_order - nearest_heading_block.reading_order if nearest_heading_block else None
         ),

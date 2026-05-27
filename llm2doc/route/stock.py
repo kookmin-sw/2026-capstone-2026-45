@@ -18,6 +18,4 @@ class StockListResponse(BaseModel):
 @router.get("", response_model=StockListResponse)
 async def get_stock_list_route(db: WithDB):
     stocks = await list_stocks(db)
-    return StockListResponse(
-        stocks=[StockEntry(ticker=s.stock_ticker, name=s.stock_name) for s in stocks]
-    )
+    return StockListResponse(stocks=[StockEntry(ticker=s.stock_ticker, name=s.stock_name) for s in stocks])
