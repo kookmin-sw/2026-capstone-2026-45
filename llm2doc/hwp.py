@@ -1,9 +1,9 @@
 import os
 import re
 import tempfile
+
 from contextlib import contextmanager
 from typing import Callable, Mapping, Sequence, Any, NewType
-
 from PIL import Image
 from pyhwpx import Hwp
 
